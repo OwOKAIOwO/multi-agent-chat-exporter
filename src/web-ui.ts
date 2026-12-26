@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -15,6 +15,44 @@ import {
 import type { AgentId } from './types.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;
+export const THEME_IDS = ['midnight', 'ivory', 'aurora', 'sakura', 'amber', 'terminal'] as const;
+export const SHAPE_IDS = ['orb', 'pill'] as const;
+export const MODE_IDS = ['always', 'codex'] as const;
+const PREF_AGENTS = ['codex', 'antigravity', 'claude-code', 'dsh', 'all'] as const;
+
+export type ThemeId = (typeof THEME_IDS)[number];
+export type ShapeId = (typeof SHAPE_IDS)[number];
+export type ModeId = (typeof MODE_IDS)[number];
+export type PrefAgentId = (typeof PREF_AGENTS)[number];
+
+export interface LauncherPrefs {
+  theme: ThemeId;
+  shape: ShapeId;
+  mode: ModeId;
+  agent: PrefAgentId;
+  x?: number;
+  y?: number;
+}
+
+const DEFAULT_PREFS: LauncherPrefs = {
+  theme: 'midnight',
+  shape: 'orb',
+  mode: 'always',
+  agent: 'codex',
+};
+
+const THEME_SET = new Set<string>(THEME_IDS);
+const SHAPE_SET = new Set<string>(SHAPE_IDS);
+const MODE_SET = new Set<string>(MODE_IDS);
+const PREF_AGENT_SET = new Set<string>(PREF_AGENTS);
+
+class BadRequestError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BadRequestError';
+  }
+}
+
 const CSP_HEADER = [
   "default-src 'none'",
   "script-src 'unsafe-inline'",
@@ -29,7 +67,7 @@ export interface LocalUiServer {
   readonly url: string;
   readonly port: number;
   readonly token: string;
-  buildUrl(opts?: { agent?: string; session?: string }): string;
+  buildUrl(opts?: { agent?: string; session?: string; theme?: string }): string;
   close(): Promise<void>;
 }
 
@@ -38,10 +76,129 @@ export interface StartLocalUiServerOptions {
   unref?: boolean;
 }
 
+export function getPrefsPath(): string {
+  const envPath = process.env.MACE_PREFS_PATH?.trim();
+  return envPath ? path.resolve(envPath) : path.join(os.homedir(), '.mace', 'launcher-prefs.json');
+}
+
+export function readLauncherPrefs(): LauncherPrefs {
+  const prefsPath = getPrefsPath();
+  if (!fs.existsSync(prefsPath)) return { ...DEFAULT_PREFS };
+  try {
+    const raw = JSON.parse(fs.readFileSync(prefsPath, 'utf8')) as Record<string, unknown>;
+    const out: LauncherPrefs = { ...DEFAULT_PREFS };
+    if (typeof raw.theme === 'string' && THEME_SET.has(raw.theme)) out.theme = raw.theme as ThemeId;
+    if (typeof raw.shape === 'string' && SHAPE_SET.has(raw.shape)) out.shape = raw.shape as ShapeId;
+    if (typeof raw.mode === 'string' && MODE_SET.has(raw.mode)) out.mode = raw.mode as ModeId;
+    if (typeof raw.agent === 'string' && PREF_AGENT_SET.has(raw.agent)) {
+      out.agent = raw.agent as PrefAgentId;
+    }
+    if (typeof raw.x === 'number' && Number.isFinite(raw.x)) out.x = Math.round(raw.x);
+    if (typeof raw.y === 'number' && Number.isFinite(raw.y)) out.y = Math.round(raw.y);
+    return out;
+  } catch {
+    return { ...DEFAULT_PREFS };
+  }
+}
+
+export function writeLauncherPrefs(patch: Record<string, unknown>): LauncherPrefs {
+  const next: LauncherPrefs = readLauncherPrefs();
+  if ('theme' in patch && patch.theme !== undefined) {
+    if (typeof patch.theme !== 'string' || !THEME_SET.has(patch.theme)) {
+      throw new BadRequestError(`Invalid theme. Expected one of: ${THEME_IDS.join(', ')}.`);
+    }
+    next.theme = patch.theme as ThemeId;
+  }
+  if ('shape' in patch && patch.shape !== undefined) {
+    if (typeof patch.shape !== 'string' || !SHAPE_SET.has(patch.shape)) {
+      throw new BadRequestError(`Invalid shape. Expected one of: ${SHAPE_IDS.join(', ')}.`);
+    }
+    next.shape = patch.shape as ShapeId;
+  }
+  if ('mode' in patch && patch.mode !== undefined) {
+    if (typeof patch.mode !== 'string' || !MODE_SET.has(patch.mode)) {
+      throw new BadRequestError(`Invalid mode. Expected one of: ${MODE_IDS.join(', ')}.`);
+    }
+    next.mode = patch.mode as ModeId;
+  }
+  if ('agent' in patch && patch.agent !== undefined) {
+    if (typeof patch.agent !== 'string' || !PREF_AGENT_SET.has(patch.agent)) {
+      throw new BadRequestError(`Invalid agent. Expected one of: ${PREF_AGENTS.join(', ')}.`);
+    }
+    next.agent = patch.agent as PrefAgentId;
+  }
+  if ('x' in patch && patch.x !== undefined) {
+    if (typeof patch.x !== 'number' || !Number.isFinite(patch.x)) {
+      throw new BadRequestError('Invalid x coordinate; expected a finite number.');
+    }
+    next.x = Math.round(patch.x);
+  }
+  if ('y' in patch && patch.y !== undefined) {
+    if (typeof patch.y !== 'number' || !Number.isFinite(patch.y)) {
+      throw new BadRequestError('Invalid y coordinate; expected a finite number.');
+    }
+    next.y = Math.round(patch.y);
+  }
+
+  const prefsPath = getPrefsPath();
+  fs.mkdirSync(path.dirname(prefsPath), { recursive: true });
+  const serialized = `${JSON.stringify(next, null, 2)}\n`;
+  const tmpPath = `${prefsPath}.tmp.${process.pid}.${Date.now()}`;
+  try {
+    fs.writeFileSync(tmpPath, serialized, 'utf8');
+    fs.renameSync(tmpPath, prefsPath);
+  } catch {
+    try {
+      fs.rmSync(tmpPath, { force: true });
+    } catch {
+      // Ignore cleanup error.
+    }
+    fs.writeFileSync(prefsPath, serialized, 'utf8');
+  }
+  return next;
+}
+
+let cachedWindowsDesktop: string | null | undefined;
+
+function resolveWindowsDesktopDir(): string | null {
+  if (cachedWindowsDesktop !== undefined) return cachedWindowsDesktop;
+  const oneDrive = process.env.OneDrive?.trim() || process.env.OneDriveCommercial?.trim();
+  if (oneDrive) {
+    for (const name of ['Desktop', '桌面']) {
+      const candidate = path.join(oneDrive, name);
+      if (fs.existsSync(candidate)) {
+        cachedWindowsDesktop = candidate;
+        return candidate;
+      }
+    }
+  }
+  try {
+    const out = execFileSync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', "[Environment]::GetFolderPath('Desktop')"],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 4000, windowsHide: true },
+    ).trim();
+    if (out && fs.existsSync(out)) {
+      cachedWindowsDesktop = out;
+      return out;
+    }
+  } catch {
+    // Fall back below.
+  }
+  cachedWindowsDesktop = null;
+  return null;
+}
+
 export function getDefaultOutputDir(): string {
   const desktop = path.join(os.homedir(), 'Desktop');
   if (fs.existsSync(desktop)) {
     return path.join(desktop, 'chat-exports');
+  }
+  if (process.platform === 'win32') {
+    const winDesktop = resolveWindowsDesktopDir();
+    if (winDesktop) {
+      return path.join(winDesktop, 'chat-exports');
+    }
   }
   return path.join(os.homedir(), 'chat-exports');
 }
@@ -138,11 +295,12 @@ function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown
 function buildLocalUrl(
   port: number,
   token: string,
-  opts?: { agent?: string; session?: string },
+  opts?: { agent?: string; session?: string; theme?: string },
 ): string {
   const params = new URLSearchParams();
   if (opts?.agent) params.set('agent', opts.agent);
   if (opts?.session) params.set('session', opts.session);
+  if (opts?.theme && THEME_SET.has(opts.theme)) params.set('theme', opts.theme);
   params.set('token', token);
   return `http://127.0.0.1:${port}/?${params.toString()}`;
 }
@@ -192,6 +350,18 @@ export async function startLocalUiServer(
         : req.headers['x-mace-token'];
       if (!tokensEqual(token, providedToken)) {
         sendJson(res, 403, { error: 'Invalid or missing X-Mace-Token.' });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/prefs') {
+        sendJson(res, 200, readLauncherPrefs());
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/prefs') {
+        const body = await readJsonBody(req);
+        const updated = writeLauncherPrefs(body);
+        sendJson(res, 200, updated);
         return;
       }
 
@@ -319,7 +489,8 @@ export async function startLocalUiServer(
       sendJson(res, 404, { error: 'Not found.' });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      sendJson(res, 500, { error: message });
+      const status = err instanceof BadRequestError ? 400 : 500;
+      sendJson(res, status, { error: message });
     }
   });
 
@@ -382,8 +553,37 @@ export function ensureLocalUiServer(): Promise<LocalUiServer> {
   return singletonPromise;
 }
 
-export async function openUrlInBrowser(url: string): Promise<boolean> {
+function findMacAppModeBrowser(): string | undefined {
+  const candidates = [
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+    '/Applications/Arc.app/Contents/MacOS/Arc',
+  ];
+  return candidates.find((p) => fs.existsSync(p));
+}
+
+export async function openUrlInBrowser(
+  url: string,
+  options?: { appWindow?: boolean },
+): Promise<boolean> {
   try {
+    if (options?.appWindow) {
+      const browserPath =
+        process.platform === 'darwin'
+          ? findMacAppModeBrowser()
+          : detectSystemBrowserPath();
+      if (browserPath) {
+        const child = spawn(
+          browserPath,
+          [`--app=${url}`, '--window-size=1080,760'],
+          { detached: true, stdio: 'ignore', windowsHide: false },
+        );
+        child.unref();
+        return true;
+      }
+    }
     if (process.platform === 'win32') {
       // Pass URL via env var so query-string '&' characters cannot break shell parsing.
       const child = spawn(

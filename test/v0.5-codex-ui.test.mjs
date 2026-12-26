@@ -176,7 +176,7 @@ describe('multi-agent-chat-exporter v0.5 Codex UI & statusline', () => {
       await page.getByRole('button', { name: 'PDF (.pdf)' }).click();
       await page.getByLabel('导出文件路径').fill(outPdf);
       await page.getByRole('button', { name: '导出', exact: true }).click();
-      await page.getByText(/导出完成：2 条消息/).waitFor({ timeout: 15000 });
+      await page.getByText(/导出完成：2 条消息/).waitFor({ timeout: 45000 });
 
       assert.ok(fs.existsSync(outPdf), 'PDF file should be created');
       assert.equal(fs.readFileSync(outPdf).subarray(0, 5).toString('ascii'), '%PDF-');

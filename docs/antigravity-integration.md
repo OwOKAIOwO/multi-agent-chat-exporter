@@ -95,7 +95,7 @@ Copy `skills/export-chat/` to one of Antigravity's skill roots:
 | `export_session` | Export full chat, turn slice, or model slice | `format` (`md`/`html`/`pdf`/`png`), `outputPath`, `turn`, `model`, `redact`, `embedMedia`, `expandReasoning`, `expandTools` |
 | `probe_agents` | Check storage paths, formats, and unreadable/binary-only notices (no message text) | `agent` |
 
-For Codex Desktop/CLI integration (using the portable `codex-plugin/` bundle and `@Chat Exporter` composer button), run `npm run install:codex`. To open the same interactive UI independently in your browser, run `npm run ui` (`node dist/cli.js ui`).
+For Codex Desktop (and zero-typing use across Windows/macOS), run `npm run install:float` to install the native multi-theme floating icon (`floating/windows/` WPF orb + tray, `floating/macos/` Swift `NSPanel` + menu bar `.app`) backed by `mace ui --app`. Note that `/statusline` only works in Codex CLI, not Codex Desktop. For Codex MCP plugin integration (`@Chat Exporter`), run `npm run install:codex`.
 
 ## 5. Natural-Language Examples
 

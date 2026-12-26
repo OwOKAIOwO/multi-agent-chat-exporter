@@ -47,8 +47,45 @@ interface ExportReceipt {
 
 type ScopeMode = 'full' | 'turn' | 'model';
 type ExportFormat = 'md' | 'html' | 'pdf' | 'png';
+type ThemeId = 'auto' | 'midnight' | 'ivory' | 'aurora' | 'sakura' | 'amber' | 'terminal';
+
+const THEME_OPTIONS: ReadonlyArray<{ id: ThemeId; label: string }> = [
+  { id: 'auto', label: '跟随宿主' },
+  { id: 'midnight', label: '深空靛蓝' },
+  { id: 'ivory', label: '纯净白昼' },
+  { id: 'aurora', label: '极光青' },
+  { id: 'sakura', label: '樱花粉' },
+  { id: 'amber', label: '琥珀金' },
+  { id: 'terminal', label: '黑客终端' },
+];
+const VALID_THEMES = new Set<string>(THEME_OPTIONS.map((t) => t.id));
+
+const isHttpMode =
+  window.location.protocol === 'http:' || window.location.protocol === 'https:';
+const urlParams = isHttpMode ? new URLSearchParams(window.location.search) : null;
+const httpToken = urlParams?.get('token') ?? '';
+const explicitUrlTheme = urlParams?.get('theme');
+
+function readStoredTheme(): ThemeId | undefined {
+  try {
+    const v = window.localStorage.getItem('mace-theme');
+    return v && VALID_THEMES.has(v) ? (v as ThemeId) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function initialTheme(): ThemeId {
+  if (explicitUrlTheme && VALID_THEMES.has(explicitUrlTheme) && explicitUrlTheme !== 'auto') {
+    return explicitUrlTheme as ThemeId;
+  }
+  const stored = readStoredTheme();
+  if (stored && (!isHttpMode || stored !== 'auto')) return stored;
+  return isHttpMode ? 'midnight' : 'auto';
+}
 
 const state = {
+  theme: initialTheme(),
   sessions: [] as SessionItem[],
   agentFilter: 'all',
   query: '',
@@ -80,11 +117,38 @@ const state = {
   previewNote: '',
 };
 
-const isHttpMode =
-  window.location.protocol === 'http:' || window.location.protocol === 'https:';
-const urlParams = isHttpMode ? new URLSearchParams(window.location.search) : null;
-const httpToken = urlParams?.get('token') ?? '';
-const app = isHttpMode ? null : new App({ name: 'Chat Exporter', version: '0.5.0' }, {});
+const app = isHttpMode ? null : new App({ name: 'Chat Exporter', version: '0.6.0' }, {});
+
+function applyTheme(
+  theme: ThemeId,
+  options: { persist?: boolean; syncRemote?: boolean } = {},
+): void {
+  state.theme = theme;
+  if (theme === 'auto') {
+    document.documentElement.removeAttribute('data-theme');
+  } else {
+    document.documentElement.dataset.theme = theme;
+  }
+  if (options.persist !== false) {
+    try {
+      window.localStorage.setItem('mace-theme', theme);
+    } catch {
+      // Ignore storage access errors inside sandboxed iframes.
+    }
+  }
+  if (options.syncRemote && isHttpMode && httpToken && theme !== 'auto') {
+    void fetch('/api/prefs', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Mace-Token': httpToken,
+      },
+      body: JSON.stringify({ theme }),
+    }).catch(() => {});
+  }
+}
+
+applyTheme(state.theme, { persist: false, syncRemote: false });
 
 function sessionKey(s: SessionItem): string {
   return `${s.agent}::${s.sessionId}`;
@@ -385,6 +449,20 @@ function renderTopBar(): HTMLElement {
     state.query = searchInput.value;
   });
 
+  const themeSelect = el(
+    'select',
+    { 'aria-label': '主题风格', title: '切换主题风格' },
+    ...THEME_OPTIONS.filter((opt) => (isHttpMode ? opt.id !== 'auto' : true)).map((opt) =>
+      el('option', { value: opt.id, selected: state.theme === opt.id }, opt.label),
+    ),
+  );
+  themeSelect.addEventListener('change', () => {
+    const next = themeSelect.value as ThemeId;
+    if (VALID_THEMES.has(next)) {
+      applyTheme(next, { persist: true, syncRemote: true });
+    }
+  });
+
   const refreshBtn = el('button', { type: 'button', disabled: state.loadingSessions }, state.loadingSessions ? '刷新中…' : '刷新');
   refreshBtn.addEventListener('click', () => {
     state.query = searchInput.value;
@@ -400,7 +478,7 @@ function renderTopBar(): HTMLElement {
       el('h1', undefined, 'Chat Exporter'),
       el('p', undefined, '纯本地离线 · 只读原始记录 · 默认脱敏'),
     ),
-    el('div', { className: 'filters' }, agentSelect, searchInput, refreshBtn),
+    el('div', { className: 'filters' }, themeSelect, agentSelect, searchInput, refreshBtn),
   );
 }
 
@@ -874,6 +952,21 @@ async function boot(): Promise<void> {
     state.loadingSessions = true;
     render();
     try {
+      if (!explicitUrlTheme) {
+        try {
+          const prefsResp = await fetch('/api/prefs', {
+            headers: { 'X-Mace-Token': httpToken },
+          });
+          if (prefsResp.ok) {
+            const prefs = (await prefsResp.json()) as { theme?: string };
+            if (prefs.theme && VALID_THEMES.has(prefs.theme) && prefs.theme !== 'auto') {
+              applyTheme(prefs.theme as ThemeId, { persist: true, syncRemote: false });
+            }
+          }
+        } catch {
+          // Non-fatal: keep default/localStorage theme.
+        }
+      }
       const initParams = new URLSearchParams();
       const agent = urlParams?.get('agent');
       const session = urlParams?.get('session');

@@ -7,12 +7,12 @@ import {
   listTurnsWorkflow,
 } from './service.js';
 import type { AgentId } from './types.js';
-import { openUrlInBrowser, startLocalUiServer } from './web-ui.js';
+import { openUrlInBrowser, readLauncherPrefs, startLocalUiServer } from './web-ui.js';
 
-const USAGE = `multi-agent-chat-exporter (mace) v0.5.0 — Offline read-only coding agent chat exporter
+const USAGE = `multi-agent-chat-exporter (mace) v0.6.0 — Offline read-only coding agent chat exporter
 
 Usage:
-  mace ui [--port <n>] [--agent <id>] [--session <id>] [--no-open]
+  mace ui [--port <n>] [--agent <id>] [--session <id>] [--theme <id>] [--app] [--ready-json] [--no-open]
   mace list-sessions [--agent <antigravity|codex|claude-code|dsh|all>] [--json]
                      [--since <date>] [--until <date>] [--query <text>]
                      [--workspace <text>] [--model <pattern>] [--limit <n>]
@@ -101,6 +101,9 @@ async function main(): Promise<void> {
       'embed-media': { type: 'boolean', default: false },
       width: { type: 'string' },
       port: { type: 'string' },
+      theme: { type: 'string' },
+      app: { type: 'boolean', default: false },
+      'ready-json': { type: 'boolean', default: false },
       'no-open': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -123,14 +126,26 @@ async function main(): Promise<void> {
       }
     }
     const uiServer = await startLocalUiServer({ port, unref: false });
+    const resolvedTheme = values.theme?.trim() || readLauncherPrefs().theme;
     const launchUrl = uiServer.buildUrl({
       agent: values.agent && values.agent !== 'all' ? values.agent : undefined,
       session: values.session,
+      theme: resolvedTheme,
     });
+    if (values['ready-json']) {
+      process.stdout.write(
+        `MACE_UI_READY ${JSON.stringify({
+          url: launchUrl,
+          baseUrl: `http://127.0.0.1:${uiServer.port}`,
+          port: uiServer.port,
+          token: uiServer.token,
+        })}\n`,
+      );
+    }
     process.stdout.write(`Chat Exporter local UI running at:\n${launchUrl}\n`);
     process.stdout.write('Bound strictly to 127.0.0.1 (offline, read-only). Press Ctrl+C to stop.\n');
     if (!values['no-open']) {
-      const opened = await openUrlInBrowser(launchUrl);
+      const opened = await openUrlInBrowser(launchUrl, { appWindow: Boolean(values.app) });
       if (!opened) {
         process.stderr.write('[warn] Could not auto-open browser; open the URL above manually.\n');
       }

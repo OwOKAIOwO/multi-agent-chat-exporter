@@ -42,9 +42,32 @@ npm run build
 
 插件暴露了这些工具：`open_exporter`（打开交互面板或返回本地 `127.0.0.1` Web UI 链接）、`list_sessions`、`list_turns`、`export_session`、`probe_agents`，以及给 Codex 页脚用的 `chat_exporter_statusline`。导出默认开启脱敏，遇到读不了或缺少开头的内容会原样把 `warnings` 告诉你。
 
-## 在 Codex 里直接用（独立按钮 + 页脚链接）
+## 一键悬浮图标（Windows + macOS，免输入）
 
-Codex 目前不渲染 Antigravity 那种侧边栏 iframe，但支持插件按钮、`/statusline` 页脚链接，以及本机 `127.0.0.1` 网页界面。仓库里自带了可移植的 `codex-plugin/` 和安装脚本（不写入任何个人路径）：
+Codex 桌面版没有开放侧边栏插件按钮接口，`/statusline` 也只在命令行版 Codex CLI 里生效。想**点一下就导出、完全不用打字**，装这个桌面悬浮图标就行：
+
+```powershell
+cd <path-to-repo>/multi-agent-chat-exporter
+npm install
+npm run install:float
+```
+
+- **Windows**：用原生 WPF 做了一个透明发光悬浮图标，自动在真实桌面（包括 OneDrive 桌面）和开始菜单创建 **Chat Exporter 悬浮图标** 快捷方式，并通过隐藏 VBS 启动，不弹黑框。同时在右下角系统托盘保留图标。
+- **macOS**：用原生 Swift（AppKit `NSPanel` + `NSStatusBar`）编成 `~/Applications/Chat Exporter.app`，顶部菜单栏也有入口；如果电脑还没装 Xcode Command Line Tools，会自动回退成一键启动器并提示运行 `xcode-select --install`（macOS 分支目前做了代码审查和结构校验，还没在真机 Mac 上实测）。
+
+悬浮图标支持：
+- **左键点一下**：自动在无标签栏、无地址栏的独立应用窗口（`--app=` 模式）里打开导出界面；关闭后点一下还能秒开。
+- **按住拖动**：自由摆到屏幕或 Codex 窗口边上，自动记住位置。
+- **右键切换自定义选项**（和导出窗口顶部主题实时同步，保存在 `~/.mace/launcher-prefs.json`）：
+  - **6 套主题**：深空靛蓝（`midnight`）、纯净白昼（`ivory`）、极光青（`aurora`）、樱花粉（`sakura`）、琥珀金（`amber`）、黑客终端（`terminal`）
+  - **2 种形态**：圆形悬浮球 / 带「导出」文字的胶囊按钮
+  - **2 种显示方式**：始终悬浮 / 仅跟随 Codex 窗口
+  - **默认助手**：Codex / Antigravity / 全部助手
+  - **开机自动启动**开关，以及一键**退出悬浮图标**（会顺带关掉它拉起的本地服务，不留后台残留）
+
+## 在 Codex 里直接用（插件 + CLI 页脚链接）
+
+仓库里也自带了可移植的 `codex-plugin/` 和安装脚本（不写入任何个人路径）：
 
 ```powershell
 cd <path-to-repo>/multi-agent-chat-exporter
@@ -52,13 +75,11 @@ npm install
 npm run install:codex
 ```
 
-脚本会编译项目，把包含当前机器 `node` 和 `dist/mcp-server.js` 路径的本地 marketplace 放到 `~/.codex/local-marketplaces/multi-agent-chat-exporter`，安装 `multi-agent-chat-exporter@local-chat-exporter`（如果以前装过旧的独立 `multi_agent_chat_exporter` MCP 配置，会自动清理）。装完重启 Codex Desktop / CLI 即可看到三个入口：
+脚本会编译项目，把包含当前机器 `node` 和 `dist/mcp-server.js` 路径的本地 marketplace 放到 `~/.codex/local-marketplaces/multi-agent-chat-exporter`，安装 `multi-agent-chat-exporter@local-chat-exporter`（如果以前装过旧的独立 `multi_agent_chat_exporter` MCP 配置，会自动清理）。装完重启 Codex Desktop / CLI 即可用：
 
-- **输入框 `@Chat Exporter` 按钮 / 插件菜单**：带导出图标，点击可选默认操作，或让它调用 `open_exporter(agent="codex", openBrowser=true)` 直接打开本地浏览器面板。只读工具默认自动放行，写入文件的 `export_session` 仍会弹确认。
-- **`/statusline` 页脚常驻链接**：在 Codex 里输入 `/statusline` 选择 **Chat Exporter**，底部会多出一个可点击的 **`Export Chat`** 链接，打开后自动预选当前会话 ID。
-- **独立网页按钮界面**：不想通过对话框时，直接运行 `npm run ui`（或 `node dist/cli.js ui --agent codex`），浏览器会打开只绑定 `127.0.0.1`、带随机 CSRF token 和严格 CSP 的本地界面，选完范围和格式点 **导出** 即可。
-
-通过 `open_exporter` 或 `/statusline` 打开的网页服务随 Codex 进程生命周期运行；需要长期常驻时用 `npm run ui`。
+- **输入框 `@Chat Exporter` 菜单**：只读工具默认自动放行，写入文件的 `export_session` 仍会弹确认。
+- **`/statusline` 页脚常驻链接（仅 Codex CLI 生效，桌面版不支持）**：在命令行版 Codex 里输入 `/statusline` 选择 **Chat Exporter**，底部会出现 **`Export Chat`** 链接，打开后自动预选当前会话 ID。
+- **独立网页界面（手动启动）**：`npm run ui`（或 `node dist/cli.js ui --agent codex --app`）。
 
 ## 命令行使用（CLI）
 
@@ -70,9 +91,9 @@ npm run install:codex
 npm install
 npm run build
 
-# 启动独立本地 Web UI（只绑定 127.0.0.1，带随机令牌，不联网）
+# 启动独立本地 Web UI（只绑定 127.0.0.1，带随机令牌，不联网；加 --app 打开独立应用窗口）
 npm run ui
-node dist/cli.js ui --agent codex --no-open
+node dist/cli.js ui --agent codex --theme aurora --app
 
 # 列出所有会话（支持 --agent / --model / --since / --until / --query / --workspace / --limit / --json）
 node dist/cli.js list-sessions --agent antigravity

@@ -52,7 +52,7 @@ describe('multi-agent-chat-exporter v0.6 floating icons & themes', () => {
     });
     assert.equal(initGet.status, 200);
     const defaults = await initGet.json();
-    assert.equal(defaults.theme, 'midnight');
+    assert.equal(defaults.theme, 'gemini');
     assert.equal(defaults.shape, 'orb');
     assert.equal(defaults.mode, 'always');
 

@@ -3,21 +3,22 @@ import QuartzCore
 
 struct ThemeSpec {
     let id: String
-    let label: String
-    let startHex: String
-    let endHex: String
-    let ringHex: String
-    let glowHex: String
+    let labelZh: String
+    let labelEn: String
+    let stops: [String]
+    let solidHex: String
     let fgHex: String
 }
 
+// Calm translucent Liquid Glass palettes matching the Windows orb and Web UI.
 let allThemes: [ThemeSpec] = [
-    ThemeSpec(id: "midnight", label: "深空靛蓝", startHex: "#1E293B", endHex: "#0F172A", ringHex: "#818CF8", glowHex: "#6366F1", fgHex: "#EEF2FF"),
-    ThemeSpec(id: "ivory", label: "纯净白昼", startHex: "#FFFFFF", endHex: "#ECEAE2", ringHex: "#CBD5E1", glowHex: "#64748B", fgHex: "#1E293B"),
-    ThemeSpec(id: "aurora", label: "极光青", startHex: "#0F766E", endHex: "#062936", ringHex: "#5EEAD4", glowHex: "#14B8A6", fgHex: "#ECFEFF"),
-    ThemeSpec(id: "sakura", label: "樱花粉", startHex: "#F472B6", endHex: "#BE185D", ringHex: "#FBCFE8", glowHex: "#EC4899", fgHex: "#FFF5F8"),
-    ThemeSpec(id: "amber", label: "琥珀金", startHex: "#F59E0B", endHex: "#92400E", ringHex: "#FDE68A", glowHex: "#D97706", fgHex: "#FFFBEB"),
-    ThemeSpec(id: "terminal", label: "黑客终端", startHex: "#065F46", endHex: "#04150E", ringHex: "#34D399", glowHex: "#10B981", fgHex: "#D1FAE5"),
+    ThemeSpec(id: "gemini", labelZh: "Gemini 雾紫蓝", labelEn: "Gemini Mist", stops: ["#6B9BF5", "#9A7FF0", "#C98BB8"], solidHex: "#8490F0", fgHex: "#F8FAFF"),
+    ThemeSpec(id: "midnight", labelZh: "静谧深空", labelEn: "Quiet Slate", stops: ["#2B3447", "#1D2433"], solidHex: "#242C3D", fgHex: "#E2E8F2"),
+    ThemeSpec(id: "ivory", labelZh: "柔和白昼", labelEn: "Soft Ivory", stops: ["#FAF9F6", "#EAE7E0"], solidHex: "#EFEBE6", fgHex: "#2E3440"),
+    ThemeSpec(id: "aurora", labelZh: "浅雾极光", labelEn: "Mist Aurora", stops: ["#2D5C62", "#1D353C"], solidHex: "#24474E", fgHex: "#E3F2F2"),
+    ThemeSpec(id: "sakura", labelZh: "淡樱雾粉", labelEn: "Dusty Sakura", stops: ["#DCA3B8", "#BD7A95"], solidHex: "#CE8FA6", fgHex: "#FFF7FA"),
+    ThemeSpec(id: "amber", labelZh: "暖沙琥珀", labelEn: "Warm Sand", stops: ["#DFBF86", "#B58E52"], solidHex: "#CA9F64", fgHex: "#FFFBF2"),
+    ThemeSpec(id: "terminal", labelZh: "柔雾终端", labelEn: "Soft Terminal", stops: ["#285443", "#192E26"], solidHex: "#204034", fgHex: "#DCEFE4"),
 ]
 
 func colorFromHex(_ hex: String, alpha: CGFloat = 1.0) -> NSColor {
@@ -30,6 +31,24 @@ func colorFromHex(_ hex: String, alpha: CGFloat = 1.0) -> NSColor {
     return NSColor(srgbRed: r, green: g, blue: b, alpha: alpha)
 }
 
+func hexFromColor(_ color: NSColor) -> String {
+    guard let srgb = color.usingColorSpace(.sRGB) else { return "#6B9BF5" }
+    let r = Int(round(max(0, min(1, srgb.redComponent)) * 255))
+    let g = Int(round(max(0, min(1, srgb.greenComponent)) * 255))
+    let b = Int(round(max(0, min(1, srgb.blueComponent)) * 255))
+    return String(format: "#%02X%02X%02X", r, g, b)
+}
+
+func autoForegroundHex(for bgHex: String) -> String {
+    let clean = bgHex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+    var rgb: UInt64 = 0
+    Scanner(string: clean).scanHexInt64(&rgb)
+    let r = Double((rgb >> 16) & 0xFF) / 255.0
+    let g = Double((rgb >> 8) & 0xFF) / 255.0
+    let b = Double(rgb & 0xFF) / 255.0
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 0.62 ? "#242A36" : "#F7FAFF"
+}
+
 struct LauncherConfig: Codable {
     var nodePath: String?
     var cliPath: String?
@@ -37,13 +56,67 @@ struct LauncherConfig: Codable {
 
 struct LauncherPrefs: Codable {
     var theme: String
+    var fillStyle: String
+    var customColor: String
+    var customColor2: String
+    var lang: String
     var shape: String
     var mode: String
     var agent: String
     var x: Double?
     var y: Double?
 
-    static let defaultValue = LauncherPrefs(theme: "midnight", shape: "orb", mode: "always", agent: "codex", x: nil, y: nil)
+    static let defaultValue = LauncherPrefs(
+        theme: "gemini",
+        fillStyle: "gradient",
+        customColor: "#6B9BF5",
+        customColor2: "#9A7FF0",
+        lang: "zh",
+        shape: "orb",
+        mode: "always",
+        agent: "codex",
+        x: nil,
+        y: nil
+    )
+
+    // Backward-compatible decoding for prefs written by v0.6.0.
+    init(
+        theme: String,
+        fillStyle: String,
+        customColor: String,
+        customColor2: String,
+        lang: String,
+        shape: String,
+        mode: String,
+        agent: String,
+        x: Double?,
+        y: Double?
+    ) {
+        self.theme = theme
+        self.fillStyle = fillStyle
+        self.customColor = customColor
+        self.customColor2 = customColor2
+        self.lang = lang
+        self.shape = shape
+        self.mode = mode
+        self.agent = agent
+        self.x = x
+        self.y = y
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? "gemini"
+        fillStyle = try c.decodeIfPresent(String.self, forKey: .fillStyle) ?? "gradient"
+        customColor = try c.decodeIfPresent(String.self, forKey: .customColor) ?? "#6B9BF5"
+        customColor2 = try c.decodeIfPresent(String.self, forKey: .customColor2) ?? "#9A7FF0"
+        lang = try c.decodeIfPresent(String.self, forKey: .lang) ?? "zh"
+        shape = try c.decodeIfPresent(String.self, forKey: .shape) ?? "orb"
+        mode = try c.decodeIfPresent(String.self, forKey: .mode) ?? "always"
+        agent = try c.decodeIfPresent(String.self, forKey: .agent) ?? "codex"
+        x = try c.decodeIfPresent(Double.self, forKey: .x)
+        y = try c.decodeIfPresent(Double.self, forKey: .y)
+    }
 }
 
 final class FloatingPanel: NSPanel {
@@ -67,9 +140,8 @@ final class FloatingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-final class OrbView: NSView {
-    var theme: ThemeSpec = allThemes[0] { didSet { needsDisplay = true } }
-    var shape: String = "orb" { didSet { needsDisplay = true } }
+final class LiquidGlassOrbView: NSView {
+    var prefs: LauncherPrefs = LauncherPrefs.defaultValue { didSet { needsDisplay = true } }
     var onClick: (() -> Void)?
     var onDragEnd: ((NSPoint) -> Void)?
     var menuProvider: (() -> NSMenu)?
@@ -138,35 +210,78 @@ final class OrbView: NSView {
         super.draw(dirtyRect)
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
 
-        let inset: CGFloat = hovered ? 10 : 12
-        let pillRect = bounds.insetBy(dx: inset, dy: inset)
+        let pillRect = bounds
         let radius = pillRect.height / 2.0
-        let path = NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius)
+        let outerPath = NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius)
 
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -2), blur: 10, color: colorFromHex(theme.glowHex, alpha: 0.55).cgColor)
-        colorFromHex(theme.endHex).setFill()
-        path.fill()
-        ctx.restoreGState()
+        // Translucent tint over behind-window NSVisualEffectView blur.
+        let isSolid = prefs.fillStyle == "solid"
+        let fgHex: String
+        let tintAlpha: CGFloat = hovered ? 0.56 : 0.46
 
-        if let grad = NSGradient(starting: colorFromHex(theme.startHex), ending: colorFromHex(theme.endHex)) {
-            grad.draw(in: path, angle: -45)
+        if prefs.theme == "custom" {
+            let c1 = colorFromHex(prefs.customColor, alpha: tintAlpha)
+            let c2 = colorFromHex(prefs.customColor2, alpha: tintAlpha)
+            if isSolid {
+                c1.setFill()
+                outerPath.fill()
+            } else if let grad = NSGradient(starting: c1, ending: c2) {
+                grad.draw(in: outerPath, angle: -45)
+            }
+            fgHex = autoForegroundHex(for: prefs.customColor)
+        } else {
+            let spec = allThemes.first(where: { $0.id == prefs.theme }) ?? allThemes[0]
+            if isSolid {
+                colorFromHex(spec.solidHex, alpha: tintAlpha).setFill()
+                outerPath.fill()
+            } else {
+                let colors = spec.stops.map { colorFromHex($0, alpha: tintAlpha) }
+                if let grad = NSGradient(colors: colors) {
+                    grad.draw(in: outerPath, angle: -45)
+                }
+            }
+            fgHex = spec.fgHex
         }
 
-        let sheenRect = pillRect.insetBy(dx: 1.5, dy: 1.5)
-        let sheenPath = NSBezierPath(roundedRect: NSRect(x: sheenRect.minX, y: sheenRect.midY, width: sheenRect.width, height: sheenRect.height / 2), xRadius: radius - 2, yRadius: radius - 2)
-        colorFromHex("#FFFFFF", alpha: 0.14).setFill()
-        sheenPath.fill()
+        // Upper liquid-lens refraction highlight + soft lower caustic bounce.
+        ctx.saveGState()
+        outerPath.addClip()
+        let sheenRect = NSRect(x: pillRect.minX + 2, y: pillRect.midY, width: pillRect.width - 4, height: pillRect.height / 2)
+        if let sheen = NSGradient(starting: colorFromHex("#FFFFFF", alpha: 0.34), ending: colorFromHex("#FFFFFF", alpha: 0.0)) {
+            sheen.draw(in: NSBezierPath(roundedRect: sheenRect, xRadius: radius, yRadius: radius), angle: -90)
+        }
+        let causticRect = NSRect(x: pillRect.minX + 8, y: pillRect.minY + 1, width: pillRect.width - 16, height: pillRect.height * 0.32)
+        if let caustic = NSGradient(starting: colorFromHex("#FFFFFF", alpha: 0.22), ending: colorFromHex("#FFFFFF", alpha: 0.0)) {
+            caustic.draw(in: NSBezierPath(roundedRect: causticRect, xRadius: radius, yRadius: radius), angle: 90)
+        }
+        ctx.restoreGState()
 
-        colorFromHex(theme.ringHex).setStroke()
-        path.lineWidth = 1.6
-        path.stroke()
+        // Directional Fresnel specular rim.
+        let rimPath = NSBezierPath(roundedRect: pillRect.insetBy(dx: 0.75, dy: 0.75), xRadius: radius - 0.75, yRadius: radius - 0.75)
+        ctx.saveGState()
+        if #available(macOS 14.0, *) {
+            let stroked = rimPath.cgPath.copy(strokingWithWidth: 1.4, lineCap: .round, lineJoin: .round, miterLimit: 10)
+            ctx.addPath(stroked)
+            ctx.clip()
+            if let rimGrad = NSGradient(colors: [
+                colorFromHex("#FFFFFF", alpha: 0.72),
+                colorFromHex("#FFFFFF", alpha: 0.16),
+                colorFromHex("#FFFFFF", alpha: 0.42),
+            ]) {
+                rimGrad.draw(in: pillRect, angle: -45)
+            }
+        } else {
+            rimPath.lineWidth = 1.35
+            colorFromHex("#FFFFFF", alpha: 0.50).setStroke()
+            rimPath.stroke()
+        }
+        ctx.restoreGState()
 
-        let fg = colorFromHex(theme.fgHex)
+        let fg = colorFromHex(fgHex)
         fg.setStroke()
 
         let iconSize: CGFloat = 22
-        let iconOriginX: CGFloat = shape == "pill" ? pillRect.minX + 18 : pillRect.midX - iconSize / 2
+        let iconOriginX: CGFloat = prefs.shape == "pill" ? pillRect.minX + 18 : pillRect.midX - iconSize / 2
         let iconOriginY: CGFloat = pillRect.midY - iconSize / 2
         let scale = iconSize / 24.0
 
@@ -175,7 +290,7 @@ final class OrbView: NSView {
         }
 
         let bubble = NSBezierPath()
-        bubble.lineWidth = 1.9
+        bubble.lineWidth = 1.85
         bubble.lineCapStyle = .round
         bubble.lineJoinStyle = .round
         bubble.move(to: pt(6, 3))
@@ -192,7 +307,7 @@ final class OrbView: NSView {
         bubble.stroke()
 
         let arrow = NSBezierPath()
-        arrow.lineWidth = 1.9
+        arrow.lineWidth = 1.85
         arrow.lineCapStyle = .round
         arrow.lineJoinStyle = .round
         arrow.move(to: pt(12, 7))
@@ -202,8 +317,8 @@ final class OrbView: NSView {
         arrow.line(to: pt(14.5, 10.5))
         arrow.stroke()
 
-        if shape == "pill" {
-            let label = "导出" as NSString
+        if prefs.shape == "pill" {
+            let label = (prefs.lang == "en" ? "Export" : "导出") as NSString
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 13.5, weight: .semibold),
                 .foregroundColor: fg,
@@ -217,7 +332,8 @@ final class OrbView: NSView {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var panel: FloatingPanel!
-    private var orbView: OrbView!
+    private var glassEffect: NSVisualEffectView!
+    private var orbView: LiquidGlassOrbView!
     private var prefs = LauncherPrefs.defaultValue
     private var config = LauncherConfig()
     private var nodeProc: Process?
@@ -225,6 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var uiToken: String?
     private var pollTimer: Timer?
     private var lastPrefsMtime: Date?
+    private var activeColorSlot: Int = 1
 
     private let maceDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".mace")
     private var configUrl: URL { maceDir.appendingPathComponent("launcher-config.json") }
@@ -232,6 +349,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var launchAgentUrl: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/LaunchAgents/com.mace.chat-exporter-float.plist")
+    }
+
+    private func tr(_ zh: String, _ en: String) -> String {
+        prefs.lang == "en" ? en : zh
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -242,12 +363,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let btn = statusItem.button {
             btn.image = NSImage(systemSymbolName: "square.and.arrow.down", accessibilityDescription: "Chat Exporter")
-            btn.title = btn.image == nil ? "导出" : ""
+            btn.title = btn.image == nil ? tr("导出", "Export") : ""
         }
         statusItem.menu = buildMenu()
 
-        panel = FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 78, height: 78), styleMask: .borderless, backing: .buffered, defer: false)
-        orbView = OrbView(frame: NSRect(x: 0, y: 0, width: 78, height: 78))
+        let initFrame = NSRect(x: 0, y: 0, width: 56, height: 56)
+        panel = FloatingPanel(contentRect: initFrame, styleMask: .borderless, backing: .buffered, defer: false)
+
+        let effect = NSVisualEffectView(frame: initFrame)
+        effect.material = .hudWindow
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.wantsLayer = true
+        effect.layer?.cornerRadius = initFrame.height / 2.0
+        effect.layer?.masksToBounds = true
+        glassEffect = effect
+
+        orbView = LiquidGlassOrbView(frame: effect.bounds)
+        orbView.autoresizingMask = [.width, .height]
         orbView.onClick = { [weak self] in self?.openExporterWindow() }
         orbView.onDragEnd = { [weak self] origin in
             guard let self = self else { return }
@@ -256,7 +389,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.savePrefs()
         }
         orbView.menuProvider = { [weak self] in self?.buildMenu() ?? NSMenu() }
-        panel.contentView = orbView
+
+        effect.addSubview(orbView)
+        panel.contentView = effect
 
         applyVisualState()
         restoreOrDefaultPosition()
@@ -299,17 +434,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func activeTheme() -> ThemeSpec {
-        allThemes.first(where: { $0.id == prefs.theme }) ?? allThemes[0]
-    }
-
     private func applyVisualState() {
-        let size = prefs.shape == "pill" ? NSSize(width: 136, height: 68) : NSSize(width: 78, height: 78)
+        let size = prefs.shape == "pill" ? NSSize(width: 118, height: 46) : NSSize(width: 56, height: 56)
         let origin = panel.frame.origin
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
-        orbView.frame = NSRect(origin: .zero, size: size)
-        orbView.theme = activeTheme()
-        orbView.shape = prefs.shape
+        glassEffect.frame = NSRect(origin: .zero, size: size)
+        glassEffect.layer?.cornerRadius = size.height / 2.0
+        orbView.frame = glassEffect.bounds
+        orbView.prefs = prefs
         statusItem.menu = buildMenu()
     }
 
@@ -339,7 +471,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            mtime != lastPrefsMtime {
             let prev = prefs
             loadPrefs()
-            if prev.theme != prefs.theme || prev.shape != prefs.shape || prev.mode != prefs.mode || prev.agent != prefs.agent {
+            if prev.theme != prefs.theme || prev.fillStyle != prefs.fillStyle ||
+                prev.customColor != prefs.customColor || prev.customColor2 != prefs.customColor2 ||
+                prev.lang != prefs.lang || prev.shape != prefs.shape ||
+                prev.mode != prefs.mode || prev.agent != prefs.agent {
                 applyVisualState()
             }
         }
@@ -402,7 +537,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: nodePath)
-        proc.arguments = [cliPath, "ui", "--no-open", "--ready-json", "--theme", prefs.theme]
+        proc.arguments = [cliPath, "ui", "--no-open", "--ready-json", "--theme", prefs.theme, "--fill", prefs.fillStyle, "--lang", prefs.lang]
         let pipe = Pipe()
         proc.standardOutput = pipe
         proc.standardError = FileHandle.nullDevice
@@ -453,6 +588,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             items.append(URLQueryItem(name: "agent", value: prefs.agent))
         }
         items.append(URLQueryItem(name: "theme", value: prefs.theme))
+        items.append(URLQueryItem(name: "fill", value: prefs.fillStyle))
+        items.append(URLQueryItem(name: "lang", value: prefs.lang))
         items.append(URLQueryItem(name: "token", value: token))
         comps?.queryItems = items
         guard let url = comps?.url else { return }
@@ -476,6 +613,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func selectTheme(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
         prefs.theme = id
+        savePrefs()
+        applyVisualState()
+    }
+
+    @objc private func selectFillStyle(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        prefs.fillStyle = id
+        savePrefs()
+        applyVisualState()
+    }
+
+    @objc private func selectLang(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        prefs.lang = id
+        savePrefs()
+        applyVisualState()
+    }
+
+    @objc private func openPrimaryColorPicker() {
+        activeColorSlot = 1
+        let cp = NSColorPanel.shared
+        cp.setTarget(self)
+        cp.setAction(#selector(colorPanelChanged(_:)))
+        cp.color = colorFromHex(prefs.customColor)
+        cp.orderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func openSecondaryColorPicker() {
+        activeColorSlot = 2
+        let cp = NSColorPanel.shared
+        cp.setTarget(self)
+        cp.setAction(#selector(colorPanelChanged(_:)))
+        cp.color = colorFromHex(prefs.customColor2)
+        cp.orderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func colorPanelChanged(_ sender: NSColorPanel) {
+        let hex = hexFromColor(sender.color)
+        if activeColorSlot == 2 {
+            prefs.customColor2 = hex
+            prefs.fillStyle = "gradient"
+        } else {
+            prefs.customColor = hex
+        }
+        prefs.theme = "custom"
         savePrefs()
         applyVisualState()
     }
@@ -538,27 +722,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func buildMenu() -> NSMenu {
         let menu = NSMenu()
-        let openItem = NSMenuItem(title: "打开 Chat Exporter", action: #selector(openExporterWindow), keyEquivalent: "")
+        let openItem = NSMenuItem(title: tr("打开 Chat Exporter", "Open Chat Exporter"), action: #selector(openExporterWindow), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
         menu.addItem(.separator())
 
-        let themeItem = NSMenuItem(title: "切换主题", action: nil, keyEquivalent: "")
+        let themeItem = NSMenuItem(title: tr("切换主题", "Theme"), action: nil, keyEquivalent: "")
         let themeSub = NSMenu()
         for t in allThemes {
-            let mi = NSMenuItem(title: t.label, action: #selector(selectTheme(_:)), keyEquivalent: "")
+            let mi = NSMenuItem(title: tr(t.labelZh, t.labelEn), action: #selector(selectTheme(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = t.id
             mi.state = (prefs.theme == t.id) ? .on : .off
             themeSub.addItem(mi)
         }
+        let customItem = NSMenuItem(title: tr("自定义颜色", "Custom"), action: #selector(selectTheme(_:)), keyEquivalent: "")
+        customItem.target = self
+        customItem.representedObject = "custom"
+        customItem.state = (prefs.theme == "custom") ? .on : .off
+        themeSub.addItem(customItem)
+        themeSub.addItem(.separator())
+
+        let pick1 = NSMenuItem(title: tr("自定义颜色…", "Custom Color…"), action: #selector(openPrimaryColorPicker), keyEquivalent: "")
+        pick1.target = self
+        themeSub.addItem(pick1)
+        let pick2 = NSMenuItem(title: tr("自定义渐变次色…", "Custom Second Color…"), action: #selector(openSecondaryColorPicker), keyEquivalent: "")
+        pick2.target = self
+        themeSub.addItem(pick2)
         themeItem.submenu = themeSub
         menu.addItem(themeItem)
 
-        let shapeItem = NSMenuItem(title: "图标形态", action: nil, keyEquivalent: "")
+        let fillItem = NSMenuItem(title: tr("填充样式", "Fill Style"), action: nil, keyEquivalent: "")
+        let fillSub = NSMenu()
+        for (id, zh, en) in [("gradient", "渐变", "Gradient"), ("solid", "纯色", "Solid")] {
+            let mi = NSMenuItem(title: tr(zh, en), action: #selector(selectFillStyle(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = id
+            mi.state = (prefs.fillStyle == id) ? .on : .off
+            fillSub.addItem(mi)
+        }
+        fillItem.submenu = fillSub
+        menu.addItem(fillItem)
+
+        let shapeItem = NSMenuItem(title: tr("图标形态", "Shape"), action: nil, keyEquivalent: "")
         let shapeSub = NSMenu()
-        for (id, label) in [("orb", "圆形悬浮球"), ("pill", "胶囊文字按钮")] {
-            let mi = NSMenuItem(title: label, action: #selector(selectShape(_:)), keyEquivalent: "")
+        for (id, zh, en) in [("orb", "圆形悬浮球", "Floating Orb"), ("pill", "胶囊文字按钮", "Pill Button")] {
+            let mi = NSMenuItem(title: tr(zh, en), action: #selector(selectShape(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = id
             mi.state = (prefs.shape == id) ? .on : .off
@@ -567,10 +776,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shapeItem.submenu = shapeSub
         menu.addItem(shapeItem)
 
-        let modeItem = NSMenuItem(title: "显示方式", action: nil, keyEquivalent: "")
+        let modeItem = NSMenuItem(title: tr("显示方式", "Display Mode"), action: nil, keyEquivalent: "")
         let modeSub = NSMenu()
-        for (id, label) in [("always", "始终悬浮"), ("codex", "仅跟随 Codex 窗口")] {
-            let mi = NSMenuItem(title: label, action: #selector(selectMode(_:)), keyEquivalent: "")
+        for (id, zh, en) in [("always", "始终悬浮", "Always Float"), ("codex", "仅跟随 Codex 窗口", "Follow Codex Window")] {
+            let mi = NSMenuItem(title: tr(zh, en), action: #selector(selectMode(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = id
             mi.state = (prefs.mode == id) ? .on : .off
@@ -579,9 +788,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         modeItem.submenu = modeSub
         menu.addItem(modeItem)
 
-        let agentItem = NSMenuItem(title: "默认助手", action: nil, keyEquivalent: "")
+        let agentItem = NSMenuItem(title: tr("默认助手", "Default Agent"), action: nil, keyEquivalent: "")
         let agentSub = NSMenu()
-        for (id, label) in [("codex", "Codex"), ("antigravity", "Antigravity"), ("all", "全部助手")] {
+        for (id, label) in [("codex", "Codex"), ("antigravity", "Antigravity"), ("all", tr("全部助手", "All Agents"))] {
             let mi = NSMenuItem(title: label, action: #selector(selectAgent(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = id
@@ -591,13 +800,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agentItem.submenu = agentSub
         menu.addItem(agentItem)
 
-        let loginItem = NSMenuItem(title: "开机自动启动", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        let langItem = NSMenuItem(title: tr("语言 / Language", "Language / 语言"), action: nil, keyEquivalent: "")
+        let langSub = NSMenu()
+        for (id, label) in [("zh", "简体中文"), ("en", "English")] {
+            let mi = NSMenuItem(title: label, action: #selector(selectLang(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = id
+            mi.state = (prefs.lang == id) ? .on : .off
+            langSub.addItem(mi)
+        }
+        langItem.submenu = langSub
+        menu.addItem(langItem)
+
+        let loginItem = NSMenuItem(title: tr("开机自动启动", "Launch at Login"), action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
         loginItem.target = self
         loginItem.state = FileManager.default.fileExists(atPath: launchAgentUrl.path) ? .on : .off
         menu.addItem(loginItem)
 
         menu.addItem(.separator())
-        let quitItem = NSMenuItem(title: "退出悬浮图标", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: tr("退出悬浮图标", "Quit"), action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
         return menu

@@ -1,3 +1,5 @@
+简体中文 | [English](./README.en.md)
+
 # multi-agent-chat-exporter
 
 把本机编码助手（Agent）的聊天记录离线导出来，变成方便存档和阅读的 Markdown、HTML、PDF 或 PNG 长图。
@@ -58,9 +60,12 @@ npm run install:float
 悬浮图标支持：
 - **左键点一下**：自动在无标签栏、无地址栏的独立应用窗口（`--app=` 模式）里打开导出界面；关闭后点一下还能秒开。
 - **按住拖动**：自由摆到屏幕或 Codex 窗口边上，自动记住位置。
-- **右键切换自定义选项**（和导出窗口顶部主题实时同步，保存在 `~/.mace/launcher-prefs.json`）：
-  - **6 套主题**：深空靛蓝（`midnight`）、纯净白昼（`ivory`）、极光青（`aurora`）、樱花粉（`sakura`）、琥珀金（`amber`）、黑客终端（`terminal`）
-  - **2 种形态**：圆形悬浮球 / 带「导出」文字的胶囊按钮
+- **右键切换自定义选项**（和导出窗口顶部实时同步，保存在 `~/.mace/launcher-prefs.json`）：
+  - **液态玻璃质感**：macOS 用原生 `NSVisualEffectView` 做背后毛玻璃虚化，Windows 用半透明 Fresnel 高光边框、柔和镜面反光和轻阴影；默认改为低饱和的 **Gemini 雾紫蓝**
+  - **7 套柔和预设 + 自定义调色盘**：Gemini 雾紫蓝（`gemini`）、静谧深空（`midnight`）、柔和白昼（`ivory`）、浅雾极光（`aurora`）、淡樱雾粉（`sakura`）、暖沙琥珀（`amber`）、柔雾终端（`terminal`），以及自定义颜色（Windows 调系统 `ColorDialog`、macOS 调 `NSColorPanel`、导出窗口自带取色器）
+  - **纯色 / 渐变切换**：所有预设和自定义颜色都支持纯色和渐变两种填充
+  - **中英文切换**：界面按钮、右键菜单、托盘菜单和文档都支持简体中文 / English
+  - **2 种形态**：圆形悬浮球 / 带「导出 / Export」文字的胶囊按钮
   - **2 种显示方式**：始终悬浮 / 仅跟随 Codex 窗口
   - **默认助手**：Codex / Antigravity / 全部助手
   - **开机自动启动**开关，以及一键**退出悬浮图标**（会顺带关掉它拉起的本地服务，不留后台残留）

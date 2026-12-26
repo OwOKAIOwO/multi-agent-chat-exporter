@@ -15,18 +15,27 @@ import {
 import type { AgentId } from './types.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;
-export const THEME_IDS = ['midnight', 'ivory', 'aurora', 'sakura', 'amber', 'terminal'] as const;
+export const THEME_IDS = ['gemini', 'midnight', 'ivory', 'aurora', 'sakura', 'amber', 'terminal', 'custom'] as const;
+export const FILL_STYLE_IDS = ['gradient', 'solid'] as const;
+export const LANG_IDS = ['zh', 'en'] as const;
 export const SHAPE_IDS = ['orb', 'pill'] as const;
 export const MODE_IDS = ['always', 'codex'] as const;
 const PREF_AGENTS = ['codex', 'antigravity', 'claude-code', 'dsh', 'all'] as const;
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export type ThemeId = (typeof THEME_IDS)[number];
+export type FillStyleId = (typeof FILL_STYLE_IDS)[number];
+export type LangId = (typeof LANG_IDS)[number];
 export type ShapeId = (typeof SHAPE_IDS)[number];
 export type ModeId = (typeof MODE_IDS)[number];
 export type PrefAgentId = (typeof PREF_AGENTS)[number];
 
 export interface LauncherPrefs {
   theme: ThemeId;
+  fillStyle: FillStyleId;
+  customColor: string;
+  customColor2: string;
+  lang: LangId;
   shape: ShapeId;
   mode: ModeId;
   agent: PrefAgentId;
@@ -35,13 +44,19 @@ export interface LauncherPrefs {
 }
 
 const DEFAULT_PREFS: LauncherPrefs = {
-  theme: 'midnight',
+  theme: 'gemini',
+  fillStyle: 'gradient',
+  customColor: '#6B9BF5',
+  customColor2: '#9A7FF0',
+  lang: 'zh',
   shape: 'orb',
   mode: 'always',
   agent: 'codex',
 };
 
 const THEME_SET = new Set<string>(THEME_IDS);
+const FILL_STYLE_SET = new Set<string>(FILL_STYLE_IDS);
+const LANG_SET = new Set<string>(LANG_IDS);
 const SHAPE_SET = new Set<string>(SHAPE_IDS);
 const MODE_SET = new Set<string>(MODE_IDS);
 const PREF_AGENT_SET = new Set<string>(PREF_AGENTS);
@@ -67,7 +82,7 @@ export interface LocalUiServer {
   readonly url: string;
   readonly port: number;
   readonly token: string;
-  buildUrl(opts?: { agent?: string; session?: string; theme?: string }): string;
+  buildUrl(opts?: { agent?: string; session?: string; theme?: string; fillStyle?: string; lang?: string }): string;
   close(): Promise<void>;
 }
 
@@ -88,6 +103,16 @@ export function readLauncherPrefs(): LauncherPrefs {
     const raw = JSON.parse(fs.readFileSync(prefsPath, 'utf8')) as Record<string, unknown>;
     const out: LauncherPrefs = { ...DEFAULT_PREFS };
     if (typeof raw.theme === 'string' && THEME_SET.has(raw.theme)) out.theme = raw.theme as ThemeId;
+    if (typeof raw.fillStyle === 'string' && FILL_STYLE_SET.has(raw.fillStyle)) {
+      out.fillStyle = raw.fillStyle as FillStyleId;
+    }
+    if (typeof raw.customColor === 'string' && HEX_COLOR_RE.test(raw.customColor)) {
+      out.customColor = raw.customColor;
+    }
+    if (typeof raw.customColor2 === 'string' && HEX_COLOR_RE.test(raw.customColor2)) {
+      out.customColor2 = raw.customColor2;
+    }
+    if (typeof raw.lang === 'string' && LANG_SET.has(raw.lang)) out.lang = raw.lang as LangId;
     if (typeof raw.shape === 'string' && SHAPE_SET.has(raw.shape)) out.shape = raw.shape as ShapeId;
     if (typeof raw.mode === 'string' && MODE_SET.has(raw.mode)) out.mode = raw.mode as ModeId;
     if (typeof raw.agent === 'string' && PREF_AGENT_SET.has(raw.agent)) {
@@ -108,6 +133,30 @@ export function writeLauncherPrefs(patch: Record<string, unknown>): LauncherPref
       throw new BadRequestError(`Invalid theme. Expected one of: ${THEME_IDS.join(', ')}.`);
     }
     next.theme = patch.theme as ThemeId;
+  }
+  if ('fillStyle' in patch && patch.fillStyle !== undefined) {
+    if (typeof patch.fillStyle !== 'string' || !FILL_STYLE_SET.has(patch.fillStyle)) {
+      throw new BadRequestError(`Invalid fillStyle. Expected one of: ${FILL_STYLE_IDS.join(', ')}.`);
+    }
+    next.fillStyle = patch.fillStyle as FillStyleId;
+  }
+  if ('customColor' in patch && patch.customColor !== undefined) {
+    if (typeof patch.customColor !== 'string' || !HEX_COLOR_RE.test(patch.customColor)) {
+      throw new BadRequestError('Invalid customColor; expected #RRGGBB hex.');
+    }
+    next.customColor = patch.customColor;
+  }
+  if ('customColor2' in patch && patch.customColor2 !== undefined) {
+    if (typeof patch.customColor2 !== 'string' || !HEX_COLOR_RE.test(patch.customColor2)) {
+      throw new BadRequestError('Invalid customColor2; expected #RRGGBB hex.');
+    }
+    next.customColor2 = patch.customColor2;
+  }
+  if ('lang' in patch && patch.lang !== undefined) {
+    if (typeof patch.lang !== 'string' || !LANG_SET.has(patch.lang)) {
+      throw new BadRequestError(`Invalid lang. Expected one of: ${LANG_IDS.join(', ')}.`);
+    }
+    next.lang = patch.lang as LangId;
   }
   if ('shape' in patch && patch.shape !== undefined) {
     if (typeof patch.shape !== 'string' || !SHAPE_SET.has(patch.shape)) {
@@ -295,12 +344,14 @@ function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown
 function buildLocalUrl(
   port: number,
   token: string,
-  opts?: { agent?: string; session?: string; theme?: string },
+  opts?: { agent?: string; session?: string; theme?: string; fillStyle?: string; lang?: string },
 ): string {
   const params = new URLSearchParams();
   if (opts?.agent) params.set('agent', opts.agent);
   if (opts?.session) params.set('session', opts.session);
   if (opts?.theme && THEME_SET.has(opts.theme)) params.set('theme', opts.theme);
+  if (opts?.fillStyle && FILL_STYLE_SET.has(opts.fillStyle)) params.set('fill', opts.fillStyle);
+  if (opts?.lang && LANG_SET.has(opts.lang)) params.set('lang', opts.lang);
   params.set('token', token);
   return `http://127.0.0.1:${port}/?${params.toString()}`;
 }

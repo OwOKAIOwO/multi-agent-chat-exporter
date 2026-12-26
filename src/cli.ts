@@ -9,10 +9,10 @@ import {
 import type { AgentId } from './types.js';
 import { openUrlInBrowser, readLauncherPrefs, startLocalUiServer } from './web-ui.js';
 
-const USAGE = `multi-agent-chat-exporter (mace) v0.6.0 — Offline read-only coding agent chat exporter
+const USAGE = `multi-agent-chat-exporter (mace) v0.7.0 — Offline read-only coding agent chat exporter
 
 Usage:
-  mace ui [--port <n>] [--agent <id>] [--session <id>] [--theme <id>] [--app] [--ready-json] [--no-open]
+  mace ui [--port <n>] [--agent <id>] [--session <id>] [--theme <id>] [--fill <gradient|solid>] [--lang <zh|en>] [--app] [--ready-json] [--no-open]
   mace list-sessions [--agent <antigravity|codex|claude-code|dsh|all>] [--json]
                      [--since <date>] [--until <date>] [--query <text>]
                      [--workspace <text>] [--model <pattern>] [--limit <n>]
@@ -102,6 +102,8 @@ async function main(): Promise<void> {
       width: { type: 'string' },
       port: { type: 'string' },
       theme: { type: 'string' },
+      fill: { type: 'string' },
+      lang: { type: 'string' },
       app: { type: 'boolean', default: false },
       'ready-json': { type: 'boolean', default: false },
       'no-open': { type: 'boolean', default: false },
@@ -126,11 +128,16 @@ async function main(): Promise<void> {
       }
     }
     const uiServer = await startLocalUiServer({ port, unref: false });
-    const resolvedTheme = values.theme?.trim() || readLauncherPrefs().theme;
+    const savedPrefs = readLauncherPrefs();
+    const resolvedTheme = values.theme?.trim() || savedPrefs.theme;
+    const resolvedFill = values.fill?.trim() || savedPrefs.fillStyle;
+    const resolvedLang = values.lang?.trim() || savedPrefs.lang;
     const launchUrl = uiServer.buildUrl({
       agent: values.agent && values.agent !== 'all' ? values.agent : undefined,
       session: values.session,
       theme: resolvedTheme,
+      fillStyle: resolvedFill,
+      lang: resolvedLang,
     });
     if (values['ready-json']) {
       process.stdout.write(

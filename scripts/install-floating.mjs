@@ -37,11 +37,11 @@ function generateWindowsIco(targetIcoPath) {
     '$g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias',
     '$g.Clear([System.Drawing.Color]::Transparent)',
     '$bgRect = New-Object System.Drawing.Rectangle(3, 3, 58, 58)',
-    '$bgBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush($bgRect, [System.Drawing.Color]::FromArgb(255,30,41,59), [System.Drawing.Color]::FromArgb(255,15,23,42), 45)',
+    '$bgBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush($bgRect, [System.Drawing.Color]::FromArgb(228,107,155,245), [System.Drawing.Color]::FromArgb(228,154,127,240), 45)',
     '$g.FillEllipse($bgBrush, $bgRect)',
-    '$ringPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255,129,140,248), 3.0)',
+    '$ringPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(200,255,255,255), 2.5)',
     '$g.DrawEllipse($ringPen, 4, 4, 56, 56)',
-    '$fgPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255,238,242,255), 3.2)',
+    '$fgPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255,248,250,255), 3.1)',
     '$fgPen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round',
     '$fgPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round',
     '$fgPen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round',
@@ -168,8 +168,8 @@ function installMac() {
   <key>CFBundleName</key><string>Chat Exporter</string>
   <key>CFBundleIdentifier</key><string>com.mace.chat-exporter-float</string>
   <key>CFBundleExecutable</key><string>ChatExporterFloat</string>
-  <key>CFBundleVersion</key><string>0.6.0</string>
-  <key>CFBundleShortVersionString</key><string>0.6.0</string>
+  <key>CFBundleVersion</key><string>0.7.0</string>
+  <key>CFBundleShortVersionString</key><string>0.7.0</string>
   <key>LSUIElement</key><true/>
 </dict>
 </plist>

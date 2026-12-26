@@ -47,31 +47,226 @@ interface ExportReceipt {
 
 type ScopeMode = 'full' | 'turn' | 'model';
 type ExportFormat = 'md' | 'html' | 'pdf' | 'png';
-type ThemeId = 'auto' | 'midnight' | 'ivory' | 'aurora' | 'sakura' | 'amber' | 'terminal';
+type ThemeId = 'auto' | 'gemini' | 'midnight' | 'ivory' | 'aurora' | 'sakura' | 'amber' | 'terminal' | 'custom';
+type FillStyleId = 'gradient' | 'solid';
+type LangId = 'zh' | 'en';
 
-const THEME_OPTIONS: ReadonlyArray<{ id: ThemeId; label: string }> = [
-  { id: 'auto', label: '跟随宿主' },
-  { id: 'midnight', label: '深空靛蓝' },
-  { id: 'ivory', label: '纯净白昼' },
-  { id: 'aurora', label: '极光青' },
-  { id: 'sakura', label: '樱花粉' },
-  { id: 'amber', label: '琥珀金' },
-  { id: 'terminal', label: '黑客终端' },
+const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+const THEME_IDS: ReadonlyArray<ThemeId> = [
+  'auto',
+  'gemini',
+  'midnight',
+  'ivory',
+  'aurora',
+  'sakura',
+  'amber',
+  'terminal',
+  'custom',
 ];
-const VALID_THEMES = new Set<string>(THEME_OPTIONS.map((t) => t.id));
+const VALID_THEMES = new Set<string>(THEME_IDS);
+const VALID_FILLS = new Set<string>(['gradient', 'solid']);
+const VALID_LANGS = new Set<string>(['zh', 'en']);
+
+const I18N = {
+  zh: {
+    subtitle: '纯本地离线 · 只读原始记录 · 默认脱敏',
+    allAgents: '全部助手',
+    agentFilter: 'Agent 筛选',
+    searchPlaceholder: '搜索标题 / ID / 工作区',
+    searchLabel: '搜索会话',
+    themeLabel: '主题风格',
+    fillStyleLabel: '填充样式',
+    fillGradient: '渐变',
+    fillSolid: '纯色',
+    primaryColor: '主色调',
+    secondaryColor: '次色调',
+    switchLang: '切换语言',
+    langToggleText: 'EN',
+    refresh: '刷新',
+    refreshing: '刷新中…',
+    sessionsTitle: (n: number) => `会话列表 (${n})`,
+    loadingSessions: '正在读取本地会话…',
+    noSessions: '没有匹配的本地会话',
+    turnsPill: (n: number) => `${n} 轮`,
+    scopeHeading: '1. 导出范围',
+    scopeFull: '整段对话',
+    scopeTurn: '指定轮次',
+    scopeModel: '按模型筛选',
+    quickFirst: '首轮',
+    quickLast: '最后一轮',
+    quickAll: '全选',
+    quickClear: '清空',
+    turnPlaceholder: '或手动输入范围：如 1,3-5,last',
+    loadingTurns: '正在加载轮次列表…',
+    noTurns: '该会话没有可识别的用户轮次。',
+    turnRow: (turn: number, count: number, models: string, preview: string) =>
+      `第 ${turn} 轮 (${count} 条)${models} — ${preview || '(无文本)'}`,
+    noModels: '当前会话日志未记录模型名。',
+    modelHint: '会保留触发对应回答的用户提问，过滤掉其他模型的回复。',
+    formatHeading: '2. 导出格式',
+    formatPng: '长截图 (.png)',
+    pdfEngineAria: 'PDF 引擎',
+    pdfEngineLabel: 'PDF 引擎：',
+    pdfPlaywright: 'Playwright 样式版（推荐）',
+    pdfPandoc: 'Pandoc 轻量版',
+    browserWarn: '未自动检测到 Chrome/Edge/Chromium，Playwright 模式需配置 MACE_BROWSER_PATH。',
+    pngWidthLabel: '截图宽度 (px)：',
+    pngHint: '超过 12000px 高的长对话会自动按消息边界切分为多张 PNG。',
+    optionsHeading: '3. 选项与保存位置',
+    optRedact: '脱敏敏感信息（默认开）',
+    optReasoning: '包含思考链',
+    optTools: '包含工具调用',
+    optExpandReasoning: '默认展开思考链',
+    optExpandTools: '默认展开工具输出',
+    optEmbedMedia: '内嵌本地图片 (≤10MB)',
+    outputLabel: '保存路径（本地文件）',
+    outputPlaceholder: '导出文件路径',
+    resetPath: '重置路径',
+    exportBtn: '导出',
+    exportingBtn: '正在导出…',
+    selectSessionFirst: '请先在左侧选择一个会话。',
+    exportFailedPrefix: '导出失败：',
+    exportDone: (count: number, fmt: string, redacted: boolean, n: number) =>
+      `导出完成：${count} 条消息 · 格式 ${fmt} · 脱敏 ${redacted ? `${n} 处` : '已关闭'}`,
+    slicedNote: (parts: number, h: number) => `长截图已自动切分为 ${parts} 张（总高 ${h}px）`,
+    previewSidebar: '在侧边栏预览',
+    copyPath: '复制文件路径',
+    copiedPath: (p: string) => `已复制路径：${p}`,
+    copyFallback: (p: string) => `当前浏览器不允许自动复制，请手动复制：${p}`,
+    previewUnsupported: '当前视图不支持侧边栏预览，请直接打开上面的本地文件路径。',
+    warningsTitle: (n: number) => `注意（${n} 条提示）：`,
+    footer: '纯本地运行，不上传聊天内容；导出后分享产生的隐私风险由用户自行承担。',
+    errLoadSessions: '加载会话失败',
+    errLoadTurns: '加载轮次失败',
+    errExport: '导出失败',
+    errOutputPath: '请先填写导出文件路径。',
+    errNeedTurn: '请选择至少一轮对话，或输入轮次范围（例如 1,3-5）。',
+    errNeedModel: '请选择至少一个模型。',
+    errMissingToken: '缺少访问令牌，请通过悬浮图标、mace ui 或 open_exporter 给出的本地链接打开。',
+    errInitUi: '初始化本地 UI 失败',
+    themes: {
+      auto: '跟随宿主',
+      gemini: 'Gemini 雾紫蓝',
+      midnight: '静谧深空',
+      ivory: '柔和白昼',
+      aurora: '浅雾极光',
+      sakura: '淡樱雾粉',
+      amber: '暖沙琥珀',
+      terminal: '柔雾终端',
+      custom: '自定义颜色',
+    } as Record<ThemeId, string>,
+  },
+  en: {
+    subtitle: 'Local & offline · Read-only source logs · Redacted by default',
+    allAgents: 'All agents',
+    agentFilter: 'Filter agent',
+    searchPlaceholder: 'Search title / ID / workspace',
+    searchLabel: 'Search sessions',
+    themeLabel: 'Theme',
+    fillStyleLabel: 'Fill style',
+    fillGradient: 'Gradient',
+    fillSolid: 'Solid',
+    primaryColor: 'Primary color',
+    secondaryColor: 'Secondary color',
+    switchLang: 'Switch language',
+    langToggleText: '中文',
+    refresh: 'Refresh',
+    refreshing: 'Refreshing…',
+    sessionsTitle: (n: number) => `Sessions (${n})`,
+    loadingSessions: 'Reading local sessions…',
+    noSessions: 'No matching local sessions',
+    turnsPill: (n: number) => `${n} turns`,
+    scopeHeading: '1. Scope',
+    scopeFull: 'Full chat',
+    scopeTurn: 'Specific turns',
+    scopeModel: 'Filter by model',
+    quickFirst: 'First',
+    quickLast: 'Last',
+    quickAll: 'All',
+    quickClear: 'Clear',
+    turnPlaceholder: 'Or enter a range, e.g. 1,3-5,last',
+    loadingTurns: 'Loading turns…',
+    noTurns: 'No user turns found in this session.',
+    turnRow: (turn: number, count: number, models: string, preview: string) =>
+      `Turn ${turn} (${count} msgs)${models} — ${preview || '(no text)'}`,
+    noModels: 'No model names recorded in this session log.',
+    modelHint: 'Keeps the user prompt that triggered each matching reply.',
+    formatHeading: '2. Format',
+    formatPng: 'Screenshot (.png)',
+    pdfEngineAria: 'PDF engine',
+    pdfEngineLabel: 'PDF engine:',
+    pdfPlaywright: 'Playwright styled (recommended)',
+    pdfPandoc: 'Pandoc lightweight',
+    browserWarn: 'Chrome/Edge/Chromium not detected. Set MACE_BROWSER_PATH for Playwright mode.',
+    pngWidthLabel: 'Width (px):',
+    pngHint: 'Screenshots taller than 12,000px split automatically at message boundaries.',
+    optionsHeading: '3. Options & destination',
+    optRedact: 'Redact secrets (on by default)',
+    optReasoning: 'Include reasoning',
+    optTools: 'Include tool calls',
+    optExpandReasoning: 'Expand reasoning',
+    optExpandTools: 'Expand tool output',
+    optEmbedMedia: 'Embed local images (≤10MB)',
+    outputLabel: 'Output file (local)',
+    outputPlaceholder: 'Destination file path',
+    resetPath: 'Reset path',
+    exportBtn: 'Export',
+    exportingBtn: 'Exporting…',
+    selectSessionFirst: 'Select a session on the left first.',
+    exportFailedPrefix: 'Export failed: ',
+    exportDone: (count: number, fmt: string, redacted: boolean, n: number) =>
+      `Done: ${count} messages · ${fmt} · Redaction ${redacted ? `${n} masked` : 'off'}`,
+    slicedNote: (parts: number, h: number) => `Split into ${parts} PNG parts (total height ${h}px)`,
+    previewSidebar: 'Preview in sidebar',
+    copyPath: 'Copy path',
+    copiedPath: (p: string) => `Copied: ${p}`,
+    copyFallback: (p: string) => `Clipboard unavailable. Copy manually: ${p}`,
+    previewUnsupported: 'Sidebar preview is not available here. Open the local file path above.',
+    warningsTitle: (n: number) => `Warnings (${n}):`,
+    footer: 'Runs offline on your machine. Sharing exported files carries your own privacy risk.',
+    errLoadSessions: 'Failed to load sessions',
+    errLoadTurns: 'Failed to load turns',
+    errExport: 'Export failed',
+    errOutputPath: 'Enter an output file path first.',
+    errNeedTurn: 'Pick at least one turn or enter a range (for example 1,3-5).',
+    errNeedModel: 'Select at least one model.',
+    errMissingToken: 'Missing access token. Open via the floating icon, mace ui, or open_exporter link.',
+    errInitUi: 'Failed to initialize local UI',
+    themes: {
+      auto: 'Match host',
+      gemini: 'Gemini Mist',
+      midnight: 'Quiet Slate',
+      ivory: 'Soft Ivory',
+      aurora: 'Mist Aurora',
+      sakura: 'Dusty Sakura',
+      amber: 'Warm Sand',
+      terminal: 'Soft Terminal',
+      custom: 'Custom',
+    } as Record<ThemeId, string>,
+  },
+} as const;
 
 const isHttpMode =
   window.location.protocol === 'http:' || window.location.protocol === 'https:';
 const urlParams = isHttpMode ? new URLSearchParams(window.location.search) : null;
 const httpToken = urlParams?.get('token') ?? '';
 const explicitUrlTheme = urlParams?.get('theme');
+const explicitUrlFill = urlParams?.get('fill');
+const explicitUrlLang = urlParams?.get('lang');
 
-function readStoredTheme(): ThemeId | undefined {
+function safeGetStorage(key: string): string | null {
   try {
-    const v = window.localStorage.getItem('mace-theme');
-    return v && VALID_THEMES.has(v) ? (v as ThemeId) : undefined;
+    return window.localStorage.getItem(key);
   } catch {
-    return undefined;
+    return null;
+  }
+}
+
+function safeSetStorage(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage access errors inside sandboxed iframes.
   }
 }
 
@@ -79,13 +274,36 @@ function initialTheme(): ThemeId {
   if (explicitUrlTheme && VALID_THEMES.has(explicitUrlTheme) && explicitUrlTheme !== 'auto') {
     return explicitUrlTheme as ThemeId;
   }
-  const stored = readStoredTheme();
-  if (stored && (!isHttpMode || stored !== 'auto')) return stored;
-  return isHttpMode ? 'midnight' : 'auto';
+  const stored = safeGetStorage('mace-theme');
+  if (stored && VALID_THEMES.has(stored) && (!isHttpMode || stored !== 'auto')) {
+    return stored as ThemeId;
+  }
+  return isHttpMode ? 'gemini' : 'auto';
+}
+
+function initialFill(): FillStyleId {
+  if (explicitUrlFill && VALID_FILLS.has(explicitUrlFill)) return explicitUrlFill as FillStyleId;
+  const stored = safeGetStorage('mace-fill');
+  return stored && VALID_FILLS.has(stored) ? (stored as FillStyleId) : 'gradient';
+}
+
+function initialLang(): LangId {
+  if (explicitUrlLang && VALID_LANGS.has(explicitUrlLang)) return explicitUrlLang as LangId;
+  const stored = safeGetStorage('mace-lang');
+  return stored && VALID_LANGS.has(stored) ? (stored as LangId) : 'zh';
+}
+
+function initialColor(key: string, fallback: string): string {
+  const stored = safeGetStorage(key);
+  return stored && HEX_RE.test(stored) ? stored : fallback;
 }
 
 const state = {
   theme: initialTheme(),
+  fillStyle: initialFill(),
+  customColor: initialColor('mace-color1', '#6B9BF5'),
+  customColor2: initialColor('mace-color2', '#9A7FF0'),
+  lang: initialLang(),
   sessions: [] as SessionItem[],
   agentFilter: 'all',
   query: '',
@@ -117,38 +335,118 @@ const state = {
   previewNote: '',
 };
 
-const app = isHttpMode ? null : new App({ name: 'Chat Exporter', version: '0.6.0' }, {});
+function t(): (typeof I18N)[LangId] {
+  return I18N[state.lang];
+}
 
-function applyTheme(
-  theme: ThemeId,
-  options: { persist?: boolean; syncRemote?: boolean } = {},
-): void {
-  state.theme = theme;
-  if (theme === 'auto') {
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = HEX_RE.test(hex) ? hex.slice(1) : '6B9BF5';
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function mixRgb(a: [number, number, number], b: [number, number, number], ratio: number): string {
+  const r = Math.round(a[0] + (b[0] - a[0]) * ratio);
+  const g = Math.round(a[1] + (b[1] - a[1]) * ratio);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * ratio);
+  return `rgb(${r}, ${g}, ${bl})`;
+}
+
+const CUSTOM_CSS_VARS = [
+  '--bg',
+  '--bg-grad',
+  '--surface',
+  '--surface-alt',
+  '--fg',
+  '--fg-muted',
+  '--border',
+  '--accent',
+  '--accent-bg',
+  '--rim-highlight',
+];
+
+const app = isHttpMode ? null : new App({ name: 'Chat Exporter', version: '0.7.0' }, {});
+
+function applyAppearance(options: { persist?: boolean; syncRemote?: boolean } = {}): void {
+  const rootStyle = document.documentElement.style;
+  document.documentElement.lang = state.lang === 'en' ? 'en' : 'zh-CN';
+  document.documentElement.dataset.fill = state.fillStyle;
+  if (state.theme === 'auto') {
     document.documentElement.removeAttribute('data-theme');
   } else {
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.theme = state.theme;
   }
-  if (options.persist !== false) {
-    try {
-      window.localStorage.setItem('mace-theme', theme);
-    } catch {
-      // Ignore storage access errors inside sandboxed iframes.
+
+  if (state.theme === 'custom') {
+    const c1 = hexToRgb(state.customColor);
+    const c2 = hexToRgb(state.fillStyle === 'gradient' ? state.customColor2 : state.customColor);
+    const lum = (0.299 * c1[0] + 0.587 * c1[1] + 0.114 * c1[2]) / 255;
+    const isDark = lum < 0.44;
+    if (isDark) {
+      rootStyle.setProperty('--bg', mixRgb(c1, [16, 20, 28], 0.72));
+      rootStyle.setProperty(
+        '--bg-grad',
+        state.fillStyle === 'gradient'
+          ? `radial-gradient(circle at 14% 12%, rgba(${c1[0]}, ${c1[1]}, ${c1[2]}, 0.34) 0%, transparent 52%), radial-gradient(circle at 86% 18%, rgba(${c2[0]}, ${c2[1]}, ${c2[2]}, 0.28) 0%, transparent 52%), linear-gradient(155deg, ${mixRgb(c1, [18, 22, 30], 0.72)} 0%, ${mixRgb(c2, [14, 18, 26], 0.78)} 100%)`
+          : mixRgb(c1, [18, 22, 30], 0.74),
+      );
+      rootStyle.setProperty('--surface', 'rgba(26, 32, 44, 0.68)');
+      rootStyle.setProperty('--surface-alt', 'rgba(40, 48, 64, 0.70)');
+      rootStyle.setProperty('--fg', '#e5ebf5');
+      rootStyle.setProperty('--fg-muted', '#9aa6bd');
+      rootStyle.setProperty('--border', `rgba(${c1[0]}, ${c1[1]}, ${c1[2]}, 0.30)`);
+      rootStyle.setProperty('--rim-highlight', 'rgba(255, 255, 255, 0.16)');
+    } else {
+      rootStyle.setProperty('--bg', mixRgb(c1, [246, 248, 252], 0.84));
+      rootStyle.setProperty(
+        '--bg-grad',
+        state.fillStyle === 'gradient'
+          ? `radial-gradient(circle at 14% 12%, rgba(${c1[0]}, ${c1[1]}, ${c1[2]}, 0.24) 0%, transparent 50%), radial-gradient(circle at 86% 18%, rgba(${c2[0]}, ${c2[1]}, ${c2[2]}, 0.22) 0%, transparent 50%), linear-gradient(145deg, ${mixRgb(c1, [252, 253, 255], 0.84)} 0%, ${mixRgb(c2, [248, 249, 252], 0.86)} 100%)`
+          : mixRgb(c1, [248, 249, 252], 0.86),
+      );
+      rootStyle.setProperty('--surface', 'rgba(255, 255, 255, 0.70)');
+      rootStyle.setProperty('--surface-alt', `rgba(${c1[0]}, ${c1[1]}, ${c1[2]}, 0.10)`);
+      rootStyle.setProperty('--fg', '#252b36');
+      rootStyle.setProperty('--fg-muted', '#5f687a');
+      rootStyle.setProperty('--border', `rgba(${c1[0]}, ${c1[1]}, ${c1[2]}, 0.28)`);
+      rootStyle.setProperty('--rim-highlight', 'rgba(255, 255, 255, 0.86)');
     }
+    rootStyle.setProperty('--accent', state.customColor);
+    rootStyle.setProperty('--accent-bg', `rgba(${c1[0]}, ${c1[1]}, ${c1[2]}, 0.14)`);
+  } else {
+    for (const v of CUSTOM_CSS_VARS) rootStyle.removeProperty(v);
   }
-  if (options.syncRemote && isHttpMode && httpToken && theme !== 'auto') {
+
+  if (options.persist !== false) {
+    safeSetStorage('mace-theme', state.theme);
+    safeSetStorage('mace-fill', state.fillStyle);
+    safeSetStorage('mace-color1', state.customColor);
+    safeSetStorage('mace-color2', state.customColor2);
+    safeSetStorage('mace-lang', state.lang);
+  }
+  if (options.syncRemote && isHttpMode && httpToken) {
+    const payload: Record<string, string> = {
+      fillStyle: state.fillStyle,
+      customColor: state.customColor,
+      customColor2: state.customColor2,
+      lang: state.lang,
+    };
+    if (state.theme !== 'auto') payload.theme = state.theme;
     void fetch('/api/prefs', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Mace-Token': httpToken,
       },
-      body: JSON.stringify({ theme }),
+      body: JSON.stringify(payload),
     }).catch(() => {});
   }
 }
 
-applyTheme(state.theme, { persist: false, syncRemote: false });
+applyAppearance({ persist: false, syncRemote: false });
 
 function sessionKey(s: SessionItem): string {
   return `${s.agent}::${s.sessionId}`;
@@ -281,7 +579,7 @@ async function loadSessions(): Promise<void> {
     const args: Record<string, unknown> = { limit: 40 };
     if (state.agentFilter !== 'all') args.agent = state.agentFilter;
     if (state.query.trim()) args.query = state.query.trim();
-    const list = await callBackendJson<SessionItem[]>('list_sessions', args, '加载会话失败');
+    const list = await callBackendJson<SessionItem[]>('list_sessions', args, t().errLoadSessions);
     state.sessions = Array.isArray(list) ? list : [];
     if (!state.sessions.some((s) => sessionKey(s) === state.selectedKey)) {
       state.selectedKey = state.sessions[0] ? sessionKey(state.sessions[0]) : '';
@@ -319,7 +617,7 @@ async function loadTurns(): Promise<void> {
         includeReasoning: state.includeReasoning,
         includeToolCalls: state.includeToolCalls,
       },
-      '加载轮次失败',
+      t().errLoadTurns,
     );
     state.turns = Array.isArray(list) ? list : [];
   } catch (err) {
@@ -352,7 +650,7 @@ async function runExport(): Promise<void> {
 
   const outPath = state.outputPath.trim() || computeDefaultOutputPath();
   if (!outPath) {
-    state.error = '请先填写导出文件路径。';
+    state.error = t().errOutputPath;
     render();
     return;
   }
@@ -361,14 +659,14 @@ async function runExport(): Promise<void> {
   if (state.scope === 'turn') {
     const spec = getEffectiveTurnSpec();
     if (!spec) {
-      state.error = '请选择至少一轮对话，或输入轮次范围（例如 1,3-5）。';
+      state.error = t().errNeedTurn;
       render();
       return;
     }
     args.turn = spec;
   } else if (state.scope === 'model') {
     if (state.selectedModels.size === 0) {
-      state.error = '请选择至少一个模型。';
+      state.error = t().errNeedModel;
       render();
       return;
     }
@@ -388,7 +686,7 @@ async function runExport(): Promise<void> {
   state.exporting = true;
   render();
   try {
-    state.result = await callBackendJson<ExportReceipt>('export_session', args, '导出失败');
+    state.result = await callBackendJson<ExportReceipt>('export_session', args, t().errExport);
   } catch (err) {
     state.error = err instanceof Error ? err.message : String(err);
   } finally {
@@ -409,20 +707,21 @@ async function openPreview(fileUri: string): Promise<void> {
       { parse: (v: unknown) => v } as never,
     )) as { isError?: boolean } | undefined;
     if (res?.isError) {
-      state.previewNote = '当前视图不支持侧边栏预览，请直接打开上面的本地文件路径。';
+      state.previewNote = t().previewUnsupported;
       render();
     }
   } catch {
-    state.previewNote = '当前视图不支持侧边栏预览，请直接打开上面的本地文件路径。';
+    state.previewNote = t().previewUnsupported;
     render();
   }
 }
 
 function renderTopBar(): HTMLElement {
+  const tr = t();
   const agentSelect = el(
     'select',
-    { 'aria-label': 'Agent 筛选' },
-    el('option', { value: 'all', selected: state.agentFilter === 'all' }, '全部助手'),
+    { 'aria-label': tr.agentFilter },
+    el('option', { value: 'all', selected: state.agentFilter === 'all' }, tr.allAgents),
     el('option', { value: 'antigravity', selected: state.agentFilter === 'antigravity' }, 'Antigravity'),
     el('option', { value: 'codex', selected: state.agentFilter === 'codex' }, 'Codex'),
     el('option', { value: 'claude-code', selected: state.agentFilter === 'claude-code' }, 'Claude Code'),
@@ -435,9 +734,9 @@ function renderTopBar(): HTMLElement {
 
   const searchInput = el('input', {
     type: 'text',
-    placeholder: '搜索标题 / ID / 工作区',
+    placeholder: tr.searchPlaceholder,
     value: state.query,
-    'aria-label': '搜索会话',
+    'aria-label': tr.searchLabel,
   });
   searchInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -451,19 +750,102 @@ function renderTopBar(): HTMLElement {
 
   const themeSelect = el(
     'select',
-    { 'aria-label': '主题风格', title: '切换主题风格' },
-    ...THEME_OPTIONS.filter((opt) => (isHttpMode ? opt.id !== 'auto' : true)).map((opt) =>
-      el('option', { value: opt.id, selected: state.theme === opt.id }, opt.label),
+    { 'aria-label': tr.themeLabel, title: tr.themeLabel },
+    ...THEME_IDS.filter((id) => (isHttpMode ? id !== 'auto' : true)).map((id) =>
+      el('option', { value: id, selected: state.theme === id }, tr.themes[id]),
     ),
   );
   themeSelect.addEventListener('change', () => {
     const next = themeSelect.value as ThemeId;
     if (VALID_THEMES.has(next)) {
-      applyTheme(next, { persist: true, syncRemote: true });
+      state.theme = next;
+      applyAppearance({ persist: true, syncRemote: true });
+      render();
     }
   });
 
-  const refreshBtn = el('button', { type: 'button', disabled: state.loadingSessions }, state.loadingSessions ? '刷新中…' : '刷新');
+  const fillBtn = el(
+    'button',
+    {
+      type: 'button',
+      className: 'pill-toggle',
+      'aria-label': tr.fillStyleLabel,
+      title: tr.fillStyleLabel,
+    },
+    state.fillStyle === 'gradient' ? tr.fillGradient : tr.fillSolid,
+  );
+  fillBtn.addEventListener('click', () => {
+    state.fillStyle = state.fillStyle === 'gradient' ? 'solid' : 'gradient';
+    applyAppearance({ persist: true, syncRemote: true });
+    render();
+  });
+
+  let colorControls: HTMLElement | null = null;
+  if (state.theme === 'custom') {
+    const c1 = el('input', {
+      type: 'color',
+      value: state.customColor,
+      'aria-label': tr.primaryColor,
+      title: tr.primaryColor,
+    });
+    c1.addEventListener('input', () => {
+      if (HEX_RE.test(c1.value)) {
+        state.customColor = c1.value;
+        applyAppearance({ persist: true, syncRemote: false });
+      }
+    });
+    c1.addEventListener('change', () => {
+      if (HEX_RE.test(c1.value)) {
+        state.customColor = c1.value;
+        applyAppearance({ persist: true, syncRemote: true });
+      }
+    });
+    const wrap = el('div', { className: 'color-swatches' }, el('label', { className: 'color-swatch', title: tr.primaryColor }, c1));
+    if (state.fillStyle === 'gradient') {
+      const c2 = el('input', {
+        type: 'color',
+        value: state.customColor2,
+        'aria-label': tr.secondaryColor,
+        title: tr.secondaryColor,
+      });
+      c2.addEventListener('input', () => {
+        if (HEX_RE.test(c2.value)) {
+          state.customColor2 = c2.value;
+          applyAppearance({ persist: true, syncRemote: false });
+        }
+      });
+      c2.addEventListener('change', () => {
+        if (HEX_RE.test(c2.value)) {
+          state.customColor2 = c2.value;
+          applyAppearance({ persist: true, syncRemote: true });
+        }
+      });
+      wrap.append(el('label', { className: 'color-swatch', title: tr.secondaryColor }, c2));
+    }
+    colorControls = wrap;
+  }
+
+  const langBtn = el(
+    'button',
+    {
+      type: 'button',
+      className: 'lang-btn',
+      'aria-label': tr.switchLang,
+      title: tr.switchLang,
+    },
+    tr.langToggleText,
+  );
+  langBtn.addEventListener('click', () => {
+    state.lang = state.lang === 'zh' ? 'en' : 'zh';
+    applyAppearance({ persist: true, syncRemote: true });
+    render();
+  });
+
+  const refreshBtn = el(
+    'button',
+    { type: 'button', disabled: state.loadingSessions },
+    state.loadingSessions ? tr.refreshing : tr.refresh,
+  );
   refreshBtn.addEventListener('click', () => {
     state.query = searchInput.value;
     void loadSessions();
@@ -476,17 +858,28 @@ function renderTopBar(): HTMLElement {
       'div',
       { className: 'brand' },
       el('h1', undefined, 'Chat Exporter'),
-      el('p', undefined, '纯本地离线 · 只读原始记录 · 默认脱敏'),
+      el('p', undefined, tr.subtitle),
     ),
-    el('div', { className: 'filters' }, themeSelect, agentSelect, searchInput, refreshBtn),
+    el(
+      'div',
+      { className: 'filters' },
+      themeSelect,
+      fillBtn,
+      colorControls,
+      agentSelect,
+      searchInput,
+      refreshBtn,
+      langBtn,
+    ),
   );
 }
 
 function renderSessionList(): HTMLElement {
+  const tr = t();
   const listWrap = el('div', { className: 'session-list' });
   if (state.sessions.length === 0) {
     listWrap.append(
-      el('div', { className: 'empty' }, state.loadingSessions ? '正在读取本地会话…' : '没有匹配的本地会话'),
+      el('div', { className: 'empty' }, state.loadingSessions ? tr.loadingSessions : tr.noSessions),
     );
   } else {
     for (const s of state.sessions) {
@@ -499,7 +892,7 @@ function renderSessionList(): HTMLElement {
           'div',
           { className: 'session-meta' },
           el('span', { className: 'pill' }, s.agent),
-          s.turnCount !== undefined ? el('span', { className: 'pill' }, `${s.turnCount} 轮`) : null,
+          s.turnCount !== undefined ? el('span', { className: 'pill' }, tr.turnsPill(s.turnCount)) : null,
           el('span', undefined, formatDate(s.updatedAt ?? s.createdAt)),
         ),
         s.models && s.models.length > 0
@@ -528,17 +921,18 @@ function renderSessionList(): HTMLElement {
   return el(
     'aside',
     { className: 'panel' },
-    el('div', { className: 'panel-title' }, el('span', undefined, `会话列表 (${state.sessions.length})`)),
+    el('div', { className: 'panel-title' }, el('span', undefined, tr.sessionsTitle(state.sessions.length))),
     listWrap,
   );
 }
 
 function renderScopeSection(s: SessionItem): HTMLElement {
+  const tr = t();
   const scopeButtons = (
     [
-      ['full', '整段对话'],
-      ['turn', '指定轮次'],
-      ['model', '按模型筛选'],
+      ['full', tr.scopeFull],
+      ['turn', tr.scopeTurn],
+      ['model', tr.scopeModel],
     ] as const
   ).map(([mode, label]) => {
     const btn = el(
@@ -557,34 +951,34 @@ function renderScopeSection(s: SessionItem): HTMLElement {
   const sec = el(
     'div',
     { className: 'section' },
-    el('div', { className: 'section-label' }, '1. 导出范围'),
+    el('div', { className: 'section-label' }, tr.scopeHeading),
     el('div', { className: 'seg-group' }, ...scopeButtons),
   );
 
   if (state.scope === 'turn') {
     const box = el('div', { className: 'turn-box' });
-    const quickFirst = el('button', { type: 'button', disabled: state.turns.length === 0 }, '首轮');
+    const quickFirst = el('button', { type: 'button', disabled: state.turns.length === 0 }, tr.quickFirst);
     quickFirst.addEventListener('click', () => {
       state.customTurnSpec = '';
       state.selectedTurns = new Set(state.turns.length ? [1] : []);
       refreshAutoOutputPath();
       render();
     });
-    const quickLast = el('button', { type: 'button', disabled: state.turns.length === 0 }, '最后一轮');
+    const quickLast = el('button', { type: 'button', disabled: state.turns.length === 0 }, tr.quickLast);
     quickLast.addEventListener('click', () => {
       state.customTurnSpec = '';
       state.selectedTurns = new Set(state.turns.length ? [state.turns[state.turns.length - 1].turn] : []);
       refreshAutoOutputPath();
       render();
     });
-    const quickAll = el('button', { type: 'button', disabled: state.turns.length === 0 }, '全选');
+    const quickAll = el('button', { type: 'button', disabled: state.turns.length === 0 }, tr.quickAll);
     quickAll.addEventListener('click', () => {
       state.customTurnSpec = '';
-      state.selectedTurns = new Set(state.turns.map((t) => t.turn));
+      state.selectedTurns = new Set(state.turns.map((tItem) => tItem.turn));
       refreshAutoOutputPath();
       render();
     });
-    const quickClear = el('button', { type: 'button' }, '清空');
+    const quickClear = el('button', { type: 'button' }, tr.quickClear);
     quickClear.addEventListener('click', () => {
       state.customTurnSpec = '';
       state.selectedTurns.clear();
@@ -594,7 +988,7 @@ function renderScopeSection(s: SessionItem): HTMLElement {
 
     const rangeInput = el('input', {
       type: 'text',
-      placeholder: '或手动输入范围：如 1,3-5,last',
+      placeholder: tr.turnPlaceholder,
       value: state.customTurnSpec,
     });
     rangeInput.addEventListener('input', () => {
@@ -606,32 +1000,32 @@ function renderScopeSection(s: SessionItem): HTMLElement {
     box.append(rangeInput);
 
     if (state.turnsLoading) {
-      box.append(el('div', { className: 'hint' }, '正在加载轮次列表…'));
+      box.append(el('div', { className: 'hint' }, tr.loadingTurns));
     } else if (state.turnsError) {
       box.append(el('div', { className: 'warn-box' }, state.turnsError));
     } else if (state.turns.length === 0) {
-      box.append(el('div', { className: 'hint' }, '该会话没有可识别的用户轮次。'));
+      box.append(el('div', { className: 'hint' }, tr.noTurns));
     } else {
       const turnList = el('div', { className: 'turn-list' });
-      for (const t of state.turns) {
+      for (const turnItem of state.turns) {
         const cb = el('input', {
           type: 'checkbox',
-          checked: state.selectedTurns.has(t.turn),
+          checked: state.selectedTurns.has(turnItem.turn),
         });
         cb.addEventListener('change', () => {
           state.customTurnSpec = '';
-          if (cb.checked) state.selectedTurns.add(t.turn);
-          else state.selectedTurns.delete(t.turn);
+          if (cb.checked) state.selectedTurns.add(turnItem.turn);
+          else state.selectedTurns.delete(turnItem.turn);
           refreshAutoOutputPath();
           render();
         });
-        const modelsText = t.models.length ? ` [${t.models.join(', ')}]` : '';
+        const modelsText = turnItem.models.length ? ` [${turnItem.models.join(', ')}]` : '';
         turnList.append(
           el(
             'label',
             { className: 'check-row' },
             cb,
-            el('span', undefined, `第 ${t.turn} 轮 (${t.messageCount} 条)${modelsText} — ${t.preview || '(无文本)'}`),
+            el('span', undefined, tr.turnRow(turnItem.turn, turnItem.messageCount, modelsText, turnItem.preview)),
           ),
         );
       }
@@ -644,7 +1038,7 @@ function renderScopeSection(s: SessionItem): HTMLElement {
     const models = getAvailableModels(s);
     const box = el('div', { className: 'model-box' });
     if (models.length === 0) {
-      box.append(el('div', { className: 'hint' }, '当前会话日志未记录模型名。'));
+      box.append(el('div', { className: 'hint' }, tr.noModels));
     } else {
       const grid = el('div', { className: 'check-grid' });
       for (const m of models) {
@@ -658,7 +1052,7 @@ function renderScopeSection(s: SessionItem): HTMLElement {
         grid.append(el('label', { className: 'check-row' }, cb, el('span', undefined, m)));
       }
       box.append(grid);
-      box.append(el('div', { className: 'hint' }, '会保留触发对应回答的用户提问，过滤掉其他模型的回复。'));
+      box.append(el('div', { className: 'hint' }, tr.modelHint));
     }
     sec.append(box);
   }
@@ -667,12 +1061,13 @@ function renderScopeSection(s: SessionItem): HTMLElement {
 }
 
 function renderFormatSection(): HTMLElement {
+  const tr = t();
   const formatButtons = (
     [
       ['md', 'Markdown (.md)'],
       ['html', 'HTML (.html)'],
       ['pdf', 'PDF (.pdf)'],
-      ['png', '长截图 (.png)'],
+      ['png', tr.formatPng],
     ] as const
   ).map(([fmt, label]) => {
     const btn = el(
@@ -691,25 +1086,23 @@ function renderFormatSection(): HTMLElement {
   const sec = el(
     'div',
     { className: 'section' },
-    el('div', { className: 'section-label' }, '2. 导出格式'),
+    el('div', { className: 'section-label' }, tr.formatHeading),
     el('div', { className: 'seg-group' }, ...formatButtons),
   );
 
   if (state.format === 'pdf') {
     const engineSelect = el(
       'select',
-      { 'aria-label': 'PDF 引擎' },
-      el('option', { value: 'playwright', selected: state.pdfEngine === 'playwright' }, 'Playwright 样式版（推荐）'),
-      el('option', { value: 'pandoc', selected: state.pdfEngine === 'pandoc' }, 'Pandoc 轻量版'),
+      { 'aria-label': tr.pdfEngineAria },
+      el('option', { value: 'playwright', selected: state.pdfEngine === 'playwright' }, tr.pdfPlaywright),
+      el('option', { value: 'pandoc', selected: state.pdfEngine === 'pandoc' }, tr.pdfPandoc),
     );
     engineSelect.addEventListener('change', () => {
       state.pdfEngine = engineSelect.value as 'playwright' | 'pandoc';
     });
-    sec.append(el('div', { className: 'row' }, el('span', { className: 'hint' }, 'PDF 引擎：'), engineSelect));
+    sec.append(el('div', { className: 'row' }, el('span', { className: 'hint' }, tr.pdfEngineLabel), engineSelect));
     if (!state.detectedBrowser) {
-      sec.append(
-        el('div', { className: 'warn-box' }, '未自动检测到 Chrome/Edge/Chromium，Playwright 模式需配置 MACE_BROWSER_PATH。'),
-      );
+      sec.append(el('div', { className: 'warn-box' }, tr.browserWarn));
     }
   }
 
@@ -719,8 +1112,8 @@ function renderFormatSection(): HTMLElement {
       state.width = wInput.value;
     });
     sec.append(
-      el('div', { className: 'row' }, el('span', { className: 'hint' }, '截图宽度 (px)：'), wInput),
-      el('div', { className: 'hint' }, '超过 12000px 高的长对话会自动按消息边界切分为多张 PNG。'),
+      el('div', { className: 'row' }, el('span', { className: 'hint' }, tr.pngWidthLabel), wInput),
+      el('div', { className: 'hint' }, tr.pngHint),
     );
   }
 
@@ -728,6 +1121,7 @@ function renderFormatSection(): HTMLElement {
 }
 
 function renderOptionsSection(): HTMLElement {
+  const tr = t();
   const mkCheck = (label: string, checked: boolean, disabled: boolean, onToggle: (val: boolean) => void) => {
     const cb = el('input', { type: 'checkbox', checked, disabled });
     cb.addEventListener('change', () => onToggle(cb.checked));
@@ -737,15 +1131,15 @@ function renderOptionsSection(): HTMLElement {
   const outInput = el('input', {
     type: 'text',
     value: state.outputPath,
-    placeholder: '导出文件路径',
-    'aria-label': '导出文件路径',
+    placeholder: tr.outputPlaceholder,
+    'aria-label': tr.outputPlaceholder,
   });
   outInput.addEventListener('input', () => {
     state.outputPathDirty = true;
     state.outputPath = outInput.value;
   });
 
-  const resetPathBtn = el('button', { type: 'button' }, '重置路径');
+  const resetPathBtn = el('button', { type: 'button' }, tr.resetPath);
   resetPathBtn.addEventListener('click', () => {
     state.outputPathDirty = false;
     refreshAutoOutputPath();
@@ -755,41 +1149,42 @@ function renderOptionsSection(): HTMLElement {
   return el(
     'div',
     { className: 'section' },
-    el('div', { className: 'section-label' }, '3. 选项与保存位置'),
+    el('div', { className: 'section-label' }, tr.optionsHeading),
     el(
       'div',
       { className: 'check-grid' },
-      mkCheck('脱敏敏感信息（默认开）', state.redact, false, (v) => {
+      mkCheck(tr.optRedact, state.redact, false, (v) => {
         state.redact = v;
       }),
-      mkCheck('包含思考链', state.includeReasoning, false, (v) => {
+      mkCheck(tr.optReasoning, state.includeReasoning, false, (v) => {
         state.includeReasoning = v;
       }),
-      mkCheck('包含工具调用', state.includeToolCalls, false, (v) => {
+      mkCheck(tr.optTools, state.includeToolCalls, false, (v) => {
         state.includeToolCalls = v;
       }),
-      mkCheck('默认展开思考链', state.expandReasoning, false, (v) => {
+      mkCheck(tr.optExpandReasoning, state.expandReasoning, false, (v) => {
         state.expandReasoning = v;
       }),
-      mkCheck('默认展开工具输出', state.expandTools, false, (v) => {
+      mkCheck(tr.optExpandTools, state.expandTools, false, (v) => {
         state.expandTools = v;
       }),
-      mkCheck('内嵌本地图片 (≤10MB)', state.embedMedia, state.format === 'md', (v) => {
+      mkCheck(tr.optEmbedMedia, state.embedMedia, state.format === 'md', (v) => {
         state.embedMedia = v;
       }),
     ),
     el(
       'div',
       { className: 'field' },
-      el('label', undefined, '保存路径（本地文件）'),
+      el('label', undefined, tr.outputLabel),
       el('div', { className: 'row' }, outInput, resetPathBtn),
     ),
   );
 }
 
 function renderResult(): Node | null {
+  const tr = t();
   if (state.error) {
-    return el('div', { className: 'result result-err' }, el('strong', undefined, '导出失败：'), state.error);
+    return el('div', { className: 'result result-err' }, el('strong', undefined, tr.exportFailedPrefix), state.error);
   }
   const r = state.result;
   if (!r) return null;
@@ -798,32 +1193,28 @@ function renderResult(): Node | null {
   const box = el(
     'div',
     { className: 'result result-ok' },
-    el(
-      'strong',
-      undefined,
-      `导出完成：${r.messageCount} 条消息 · 格式 ${r.format.toUpperCase()} · 脱敏 ${r.redacted ? `${r.redactions} 处` : '已关闭'}`,
-    ),
+    el('strong', undefined, tr.exportDone(r.messageCount, r.format.toUpperCase(), r.redacted, r.redactions)),
     r.screenshot?.sliced
-      ? el('div', undefined, `长截图已自动切分为 ${r.screenshot.partCount} 张（总高 ${r.screenshot.totalHeight}px）`)
+      ? el('div', undefined, tr.slicedNote(r.screenshot.partCount, r.screenshot.totalHeight))
       : null,
     list,
   );
 
   if (!isHttpMode && r.outputFileUris && r.outputFileUris.length > 0 && (r.format === 'md' || r.format === 'html' || r.format === 'png')) {
-    const previewBtn = el('button', { type: 'button' }, '在侧边栏预览');
+    const previewBtn = el('button', { type: 'button' }, tr.previewSidebar);
     previewBtn.addEventListener('click', () => {
       void openPreview(r.outputFileUris![0]);
     });
     box.append(el('div', { className: 'row' }, previewBtn));
   } else if (isHttpMode && r.outputFiles.length > 0) {
-    const copyBtn = el('button', { type: 'button' }, '复制文件路径');
+    const copyBtn = el('button', { type: 'button' }, tr.copyPath);
     copyBtn.addEventListener('click', async () => {
       const target = r.outputFiles[0];
       try {
         await navigator.clipboard.writeText(target);
-        state.previewNote = `已复制路径：${target}`;
+        state.previewNote = tr.copiedPath(target);
       } catch {
-        state.previewNote = `当前浏览器不允许自动复制，请手动复制：${target}`;
+        state.previewNote = tr.copyFallback(target);
       }
       render();
     });
@@ -838,7 +1229,7 @@ function renderResult(): Node | null {
       el(
         'div',
         { className: 'warn-box' },
-        el('strong', undefined, `注意（${r.warnings.length} 条提示）：`),
+        el('strong', undefined, tr.warningsTitle(r.warnings.length)),
         el('ul', { className: 'file-list' }, ...r.warnings.map((w) => el('li', undefined, w))),
       ),
     );
@@ -847,20 +1238,21 @@ function renderResult(): Node | null {
 }
 
 function renderExportPanel(): HTMLElement {
+  const tr = t();
   const s = getSelectedSession();
   if (!s) {
     return el(
       'main',
       { className: 'panel' },
       state.error ? renderResult() : null,
-      el('div', { className: 'empty' }, '请先在左侧选择一个会话。'),
+      el('div', { className: 'empty' }, tr.selectSessionFirst),
     );
   }
 
   const exportBtn = el(
     'button',
     { type: 'button', className: 'btn-primary', disabled: state.exporting },
-    state.exporting ? '正在导出…' : '导出',
+    state.exporting ? tr.exportingBtn : tr.exportBtn,
   );
   exportBtn.addEventListener('click', () => {
     void runExport();
@@ -878,7 +1270,7 @@ function renderExportPanel(): HTMLElement {
         { className: 'session-meta' },
         el('span', { className: 'pill' }, s.agent),
         el('span', { className: 'pill' }, s.sessionId),
-        s.turnCount !== undefined ? el('span', { className: 'pill' }, `${s.turnCount} 轮`) : null,
+        s.turnCount !== undefined ? el('span', { className: 'pill' }, tr.turnsPill(s.turnCount)) : null,
       ),
     ),
     renderScopeSection(s),
@@ -895,7 +1287,7 @@ function render(): void {
   root.replaceChildren(
     renderTopBar(),
     el('div', { className: 'grid' }, renderSessionList(), renderExportPanel()),
-    el('footer', { className: 'footer' }, '纯本地运行，不上传聊天内容；导出后分享产生的隐私风险由用户自行承担。'),
+    el('footer', { className: 'footer' }, t().footer),
   );
 }
 
@@ -945,27 +1337,44 @@ if (app) {
 async function boot(): Promise<void> {
   if (isHttpMode) {
     if (!httpToken) {
-      state.error = '缺少访问令牌，请通过 mace ui 或 open_exporter 给出的本地链接打开。';
+      state.error = t().errMissingToken;
       render();
       return;
     }
     state.loadingSessions = true;
     render();
     try {
-      if (!explicitUrlTheme) {
-        try {
-          const prefsResp = await fetch('/api/prefs', {
-            headers: { 'X-Mace-Token': httpToken },
-          });
-          if (prefsResp.ok) {
-            const prefs = (await prefsResp.json()) as { theme?: string };
-            if (prefs.theme && VALID_THEMES.has(prefs.theme) && prefs.theme !== 'auto') {
-              applyTheme(prefs.theme as ThemeId, { persist: true, syncRemote: false });
-            }
+      try {
+        const prefsResp = await fetch('/api/prefs', {
+          headers: { 'X-Mace-Token': httpToken },
+        });
+        if (prefsResp.ok) {
+          const prefs = (await prefsResp.json()) as {
+            theme?: string;
+            fillStyle?: string;
+            customColor?: string;
+            customColor2?: string;
+            lang?: string;
+          };
+          if (!explicitUrlTheme && prefs.theme && VALID_THEMES.has(prefs.theme) && prefs.theme !== 'auto') {
+            state.theme = prefs.theme as ThemeId;
           }
-        } catch {
-          // Non-fatal: keep default/localStorage theme.
+          if (!explicitUrlFill && prefs.fillStyle && VALID_FILLS.has(prefs.fillStyle)) {
+            state.fillStyle = prefs.fillStyle as FillStyleId;
+          }
+          if (prefs.customColor && HEX_RE.test(prefs.customColor)) {
+            state.customColor = prefs.customColor;
+          }
+          if (prefs.customColor2 && HEX_RE.test(prefs.customColor2)) {
+            state.customColor2 = prefs.customColor2;
+          }
+          if (!explicitUrlLang && prefs.lang && VALID_LANGS.has(prefs.lang)) {
+            state.lang = prefs.lang as LangId;
+          }
+          applyAppearance({ persist: true, syncRemote: false });
         }
+      } catch {
+        // Non-fatal: keep default/localStorage appearance.
       }
       const initParams = new URLSearchParams();
       const agent = urlParams?.get('agent');
@@ -979,7 +1388,7 @@ async function boot(): Promise<void> {
       const text = await resp.text();
       const payload = text ? (JSON.parse(text) as OpenExporterPayload & { error?: string }) : {};
       if (!resp.ok) {
-        throw new Error(payload.error || text || '初始化本地 UI 失败');
+        throw new Error(payload.error || text || t().errInitUi);
       }
       applyInitialPayload(payload);
     } catch (err) {

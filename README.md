@@ -14,7 +14,7 @@
 | DSH (DeepSeek Harness) | 基础解析已完成 | 已验证能解压本机 Zstd 压缩的 `v4` 种子日志，多轮真实对话样本待核对 |
 | Cline / OpenCode / Kilo Code / Cursor Agent | 规划中 | 后续慢慢接，计划标为 experimental |
 
-其他助手会等有真实样本后陆续校准。你在装有对应助手的电脑上跑一次 `mace probe`（只打印字段结构，不打印聊天内容），就能看出格式对不对。
+其他助手会等有真实样本后陆续校准（预计12.30日前适配完成Codex和DSH）。你在装有对应助手的电脑上跑一次 `mace probe`（只打印字段结构，不打印聊天内容），就能看出格式对不对。
 
 ## 在 Antigravity 里直接用（插件方式）
 

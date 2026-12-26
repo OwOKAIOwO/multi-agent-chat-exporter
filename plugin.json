@@ -1,7 +1,7 @@
 {
   "name": "multi-agent-chat-exporter",
   "displayName": "Multi-Agent Chat Exporter",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Offline, read-only exporter for local coding agent chat histories (Markdown, HTML, PDF, PNG) with turn/model selection and default secret redaction.",
   "suggestedPrompts": [
     "列出我最近的 Antigravity 对话和使用的模型",

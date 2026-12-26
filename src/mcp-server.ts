@@ -1,10 +1,17 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   CallToolRequestSchema,
+  ListResourcesRequestSchema,
   ListToolsRequestSchema,
+  ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
+import { detectSystemBrowserPath } from './exporters/pdf.js';
 import { getAllParsers, getParser } from './parsers/index.js';
 import {
   exportSessionWorkflow,
@@ -14,8 +21,64 @@ import {
 import type { AgentId } from './types.js';
 
 const MAX_INLINE_CHARS = 80_000;
+const APP_URI = 'ui://chat-exporter/app.html';
+const APP_MIME = 'text/html;profile=mcp-app';
+
+function loadAppHtml(): string {
+  const envPath = process.env.MACE_APP_HTML?.trim();
+  const htmlPath = envPath
+    ? path.resolve(envPath)
+    : path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'app.html');
+  if (!fs.existsSync(htmlPath)) {
+    throw new Error(`UI bundle "${htmlPath}" not found. Run "npm run build" first.`);
+  }
+  return fs.readFileSync(htmlPath, 'utf8');
+}
+
+function getDefaultOutputDir(): string {
+  const desktop = path.join(os.homedir(), 'Desktop');
+  if (fs.existsSync(desktop)) {
+    return path.join(desktop, 'chat-exports');
+  }
+  return path.join(os.homedir(), 'chat-exports');
+}
 
 const TOOLS = [
+  {
+    name: 'open_exporter',
+    title: 'Chat Exporter',
+    description:
+      'Open the interactive offline Chat Exporter UI panel where the user can pick a session, choose export scope (full chat, turns, or models), choose format (md, html, pdf, png), and click Export.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent: {
+          type: 'string',
+          enum: ['all', 'antigravity', 'codex', 'claude-code', 'dsh'],
+          description: 'Optional initial agent filter.',
+        },
+        session: {
+          type: 'string',
+          description: 'Optional preselected session ID or unique prefix.',
+        },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          description: 'Initial number of sessions to load (default: 40).',
+        },
+      },
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: { resourceUri: APP_URI },
+      'com.google.antigravity/ui': {
+        entrypoints: [
+          { type: 'aux_pane', title: 'Chat Exporter', hideFloatingComposer: true },
+          { type: 'global', title: 'Chat Exporter' },
+        ],
+      },
+    },
+  },
   {
     name: 'list_sessions',
     description:
@@ -135,9 +198,37 @@ function strArray(args: Record<string, unknown>, key: string): string[] | undefi
 }
 
 const server = new Server(
-  { name: 'multi-agent-chat-exporter', version: '0.3.0' },
-  { capabilities: { tools: {} } },
+  { name: 'multi-agent-chat-exporter', version: '0.4.0' },
+  { capabilities: { tools: {}, resources: {} } },
 );
+
+server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+  resources: [
+    {
+      uri: APP_URI,
+      name: 'Chat Exporter UI',
+      description: 'Interactive local offline panel for picking export scope and format.',
+      mimeType: APP_MIME,
+      _meta: { ui: { prefersBorder: false } },
+    },
+  ],
+}));
+
+server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+  if (request.params.uri !== APP_URI) {
+    throw new Error(`Unknown resource URI "${request.params.uri}".`);
+  }
+  return {
+    contents: [
+      {
+        uri: APP_URI,
+        mimeType: APP_MIME,
+        text: loadAppHtml(),
+        _meta: { ui: { prefersBorder: false } },
+      },
+    ],
+  };
+});
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: [...TOOLS],
@@ -148,6 +239,35 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const args = (rawArgs ?? {}) as Record<string, unknown>;
 
   try {
+    if (name === 'open_exporter') {
+      const agentArg = (str(args, 'agent') ?? 'all') as AgentId | 'all';
+      const sessions = await listSessionsWorkflow({
+        agent: agentArg,
+        limit: int(args, 'limit') ?? 40,
+        redactTitles: true,
+      });
+      const defaultOutputDir = getDefaultOutputDir();
+      const detectedBrowser = Boolean(detectSystemBrowserPath());
+      const preselectedSession = str(args, 'session');
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Opened Chat Exporter panel with ${sessions.length} local session(s). Default output folder: ${defaultOutputDir}`,
+          },
+        ],
+        structuredContent: {
+          sessions,
+          defaultOutputDir,
+          detectedBrowser,
+          preselectedAgent: agentArg,
+          preselectedSession,
+          agents: getAllParsers().map((p) => p.id),
+        },
+      };
+    }
+
     if (name === 'list_sessions') {
       const sessions = await listSessionsWorkflow({
         agent: (str(args, 'agent') ?? 'all') as AgentId | 'all',
@@ -228,6 +348,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         redactions: result.redactionReport.totalRedactions,
         hitsByRule: result.redactionReport.hitsByRule,
         outputFiles: result.outputFiles,
+        outputFileUris: result.outputFiles.map((fp) => pathToFileURL(fp).href),
         warnings: result.warnings,
       };
       if (result.screenshotResult) {

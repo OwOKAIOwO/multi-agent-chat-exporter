@@ -134,11 +134,11 @@ describe('multi-agent-chat-exporter v0.3', () => {
     assert.match(embeddedHtml, /class="warnings"/);
   });
 
-  it('exposes 4 tools over MCP stdio and runs end-to-end workflows safely', async () => {
+  it('exposes 5 tools over MCP stdio and runs end-to-end workflows safely', async () => {
     const { tools } = await mcpClient.listTools();
     assert.deepEqual(
       tools.map((t) => t.name).sort(),
-      ['export_session', 'list_sessions', 'list_turns', 'probe_agents'],
+      ['export_session', 'list_sessions', 'list_turns', 'open_exporter', 'probe_agents'],
     );
 
     const probeRes = await mcpClient.callTool({ name: 'probe_agents', arguments: { agent: 'antigravity' } });

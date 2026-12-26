@@ -1,6 +1,6 @@
 {
   "name": "multi-agent-chat-exporter",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Offline, read-only exporter for local coding agent chat histories.",
   "type": "module",
   "license": "MIT",
@@ -15,13 +15,15 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
-    "test": "npm run build && node --test test/v0.1.test.mjs test/v0.2.test.mjs test/antigravity-selection.test.mjs test/v0.3.test.mjs",
+    "build": "tsc && node scripts/build-app.mjs",
+    "test": "npm run build && node --test test/v0.1.test.mjs test/v0.2.test.mjs test/antigravity-selection.test.mjs test/v0.3.test.mjs test/v0.4-mcp-app.test.mjs",
     "cli": "node dist/cli.js",
     "mcp": "node dist/mcp-server.js"
   },
   "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
     "typescript": "^7.1.2"
   },
   "dependencies": {

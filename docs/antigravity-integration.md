@@ -88,6 +88,7 @@ Copy `skills/export-chat/` to one of Antigravity's skill roots:
 
 | Tool | Purpose | Key Options |
 | :--- | :--- | :--- |
+| `open_exporter` | Open the interactive **Chat Exporter** panel (sidebar & side pane `+` menu) | `agent`, `session`, `limit` |
 | `list_sessions` | Discover sessions offline (titles redacted) | `agent`, `since`, `until`, `query`, `workspace`, `model`, `limit` |
 | `list_turns` | List user turns (`1..N`) and active models | `agent`, `session` |
 | `export_session` | Export full chat, turn slice, or model slice | `format` (`md`/`html`/`pdf`/`png`), `outputPath`, `turn`, `model`, `redact`, `embedMedia`, `expandReasoning`, `expandTools` |

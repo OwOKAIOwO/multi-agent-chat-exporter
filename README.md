@@ -32,13 +32,15 @@ npm run build
 
 3. 如果不想装成插件，也可以只把 `dist/mcp-server.js` 配进 `~/.gemini/config/mcp_config.json`，详见 [docs/antigravity-integration.md](./docs/antigravity-integration.md)。
 
-装好之后，你可以直接对 Antigravity 说：
+装好之后，你可以直接点开可视化面板，也可以在对话里喊它：
 
-- “列出我最近的 Antigravity 对话和使用的模型”
-- “看看 `<session-id>` 有哪几轮对话，把第 1 轮导出成 PNG”
-- “把 `<session-id>` 里 `gemini-4-neon-high` 的回复导出成 Markdown 存到 `exports/neon.md`”
+- **可视化导出按钮（MCP App 面板）**：装好插件后，可以在 Antigravity **左侧栏** 或 **右侧边栏 `+` 菜单** 里点开 **Chat Exporter**，也可以直接说“打开导出面板”。面板里能搜索/选择会话、选导出范围（整段对话 / 勾选轮次 / 按模型筛选）、选格式（MD / HTML / PDF / 长截图）、开关脱敏和图片内嵌，点一下 **导出** 就保存本地文件。
+- **对话里直接说**：
+  - “列出我最近的 Antigravity 对话和使用的模型”
+  - “看看 `<session-id>` 有哪几轮对话，把第 1 轮导出成 PNG”
+  - “把 `<session-id>` 里 `gemini-4-neon-high` 的回复导出成 Markdown 存到 `exports/neon.md`”
 
-插件暴露了四个工具：`list_sessions`、`list_turns`、`export_session`、`probe_agents`。导出默认开启脱敏，遇到读不了或缺少开头的内容会原样把 `warnings` 告诉你。
+插件暴露了五个工具：`open_exporter`（打开交互面板）、`list_sessions`、`list_turns`、`export_session`、`probe_agents`。导出默认开启脱敏，遇到读不了或缺少开头的内容会原样把 `warnings` 告诉你。
 
 ## 命令行使用（CLI）
 

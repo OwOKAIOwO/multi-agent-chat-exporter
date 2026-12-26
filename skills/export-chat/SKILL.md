@@ -12,6 +12,9 @@ This workflow uses the `multi-agent-chat-exporter` MCP tools (all local, offline
 
 ## Steps
 
+0. **Interactive panel option**:
+   If the user asks for a visual button/panel to pick scope and format interactively, call `open_exporter` (opens the **Chat Exporter** MCP App in the side pane / sidebar).
+
 1. **Discover sessions (if session ID is unknown)**:
    Call `list_sessions` with optional `agent`, `model`, `since`, `until`, `query`, `workspace`, and `limit`.
    Note: session titles returned by MCP are already redacted.

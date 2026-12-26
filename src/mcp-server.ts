@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -19,10 +18,17 @@ import {
   listTurnsWorkflow,
 } from './service.js';
 import type { AgentId } from './types.js';
+import {
+  ensureLocalUiServer,
+  getDefaultOutputDir,
+  openUrlInBrowser,
+} from './web-ui.js';
 
 const MAX_INLINE_CHARS = 80_000;
 const APP_URI = 'ui://chat-exporter/app.html';
 const APP_MIME = 'text/html;profile=mcp-app';
+const STATUSLINE_URI = 'ui://chat-exporter/statusline';
+const STATUSLINE_META_KEY = 'com.openai/codex-statusline-state';
 
 function loadAppHtml(): string {
   const envPath = process.env.MACE_APP_HTML?.trim();
@@ -35,20 +41,13 @@ function loadAppHtml(): string {
   return fs.readFileSync(htmlPath, 'utf8');
 }
 
-function getDefaultOutputDir(): string {
-  const desktop = path.join(os.homedir(), 'Desktop');
-  if (fs.existsSync(desktop)) {
-    return path.join(desktop, 'chat-exports');
-  }
-  return path.join(os.homedir(), 'chat-exports');
-}
-
 const TOOLS = [
   {
     name: 'open_exporter',
     title: 'Chat Exporter',
     description:
-      'Open the interactive offline Chat Exporter UI panel where the user can pick a session, choose export scope (full chat, turns, or models), choose format (md, html, pdf, png), and click Export.',
+      'Open the interactive offline Chat Exporter UI panel (or return a local 127.0.0.1 Web UI link) where the user can pick a session, choose export scope (full chat, turns, or models), choose format (md, html, pdf, png), and click Export.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
@@ -66,6 +65,11 @@ const TOOLS = [
           minimum: 1,
           description: 'Initial number of sessions to load (default: 40).',
         },
+        openBrowser: {
+          type: 'boolean',
+          default: false,
+          description: 'If true, open the local 127.0.0.1 Web UI URL in the default browser.',
+        },
       },
       additionalProperties: false,
     },
@@ -80,9 +84,27 @@ const TOOLS = [
     },
   },
   {
+    name: 'chat_exporter_statusline',
+    title: 'Chat Exporter',
+    description:
+      'Codex CLI/Desktop statusline entrypoint displaying a clickable Export Chat link pointing to the local 127.0.0.1 Web UI pre-selected to the active thread.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+    _meta: {
+      'openai/ui': {
+        entrypoints: [{ type: 'statusline', resourceUri: STATUSLINE_URI }],
+      },
+    },
+  },
+  {
     name: 'list_sessions',
     description:
       'List local coding agent sessions offline (read-only) with optional agent, time, query, workspace, model, and limit filters. Titles are redacted by default.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
@@ -105,6 +127,7 @@ const TOOLS = [
     name: 'list_turns',
     description:
       'List user turns (1..N) inside a session with timestamp, message count, active model(s), and redacted preview so the caller can pick a turn spec before exporting.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
       required: ['agent', 'session'],
@@ -123,6 +146,7 @@ const TOOLS = [
     name: 'export_session',
     description:
       'Export a local coding agent session (whole chat, selected turns, or selected model) offline and read-only to md, html, pdf, or png. Secret redaction is enabled by default. Returns warnings for partial transcripts or unreadable/non-image attachments.',
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: 'object',
       required: ['agent', 'session'],
@@ -162,6 +186,7 @@ const TOOLS = [
     name: 'probe_agents',
     description:
       'Inspect local agent storage paths, file formats, event type keys, and unreadable/binary-only conversation notices without returning any message content.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
@@ -198,7 +223,7 @@ function strArray(args: Record<string, unknown>, key: string): string[] | undefi
 }
 
 const server = new Server(
-  { name: 'multi-agent-chat-exporter', version: '0.4.0' },
+  { name: 'multi-agent-chat-exporter', version: '0.5.0' },
   { capabilities: { tools: {}, resources: {} } },
 );
 
@@ -211,10 +236,65 @@ server.setRequestHandler(ListResourcesRequestSchema, async () => ({
       mimeType: APP_MIME,
       _meta: { ui: { prefersBorder: false } },
     },
+    {
+      uri: STATUSLINE_URI,
+      name: 'Chat Exporter Statusline',
+      description: 'Codex statusline link opening the local offline Chat Exporter Web UI.',
+      mimeType: 'application/json',
+    },
   ],
 }));
 
 server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+  if (request.params.uri === STATUSLINE_URI) {
+    const meta = (request.params as { _meta?: Record<string, unknown> })._meta;
+    const snapshot = meta?.[STATUSLINE_META_KEY] as
+      | { thread?: { id?: unknown; model?: { display_name?: unknown; id?: unknown } } }
+      | undefined;
+    const threadId = typeof snapshot?.thread?.id === 'string' && snapshot.thread.id.trim()
+      ? snapshot.thread.id.trim()
+      : undefined;
+    const modelName =
+      typeof snapshot?.thread?.model?.display_name === 'string' && snapshot.thread.model.display_name.trim()
+        ? snapshot.thread.model.display_name.trim()
+        : typeof snapshot?.thread?.model?.id === 'string' && snapshot.thread.model.id.trim()
+          ? snapshot.thread.model.id.trim()
+          : undefined;
+
+    const uiServer = await ensureLocalUiServer();
+    const href = uiServer.buildUrl({ agent: 'codex', session: threadId });
+    const children: unknown[] = [];
+    if (modelName) {
+      children.push({
+        type: 'text',
+        props: { color: 'status-model' },
+        children: [modelName],
+      });
+    }
+    children.push({
+      type: 'link',
+      props: { href, title: 'Open local Chat Exporter Web UI' },
+      children: [
+        {
+          type: 'badge',
+          props: { color: 'info' },
+          children: [{ type: 'icon', props: { name: 'arrow-up' } }, 'Export Chat'],
+        },
+      ],
+    });
+    const tree = { type: 'row', props: { gap: 1 }, children };
+
+    return {
+      contents: [
+        {
+          uri: STATUSLINE_URI,
+          mimeType: 'application/json',
+          text: JSON.stringify(tree),
+        },
+      ],
+    };
+  }
+
   if (request.params.uri !== APP_URI) {
     throw new Error(`Unknown resource URI "${request.params.uri}".`);
   }
@@ -249,12 +329,22 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const defaultOutputDir = getDefaultOutputDir();
       const detectedBrowser = Boolean(detectSystemBrowserPath());
       const preselectedSession = str(args, 'session');
+      const uiServer = await ensureLocalUiServer();
+      const webUiUrl = uiServer.buildUrl({
+        agent: agentArg !== 'all' ? agentArg : undefined,
+        session: preselectedSession,
+      });
+      const shouldOpen = bool(args, 'openBrowser') === true;
+      const browserOpened = shouldOpen ? await openUrlInBrowser(webUiUrl) : false;
 
       return {
         content: [
           {
             type: 'text',
-            text: `Opened Chat Exporter panel with ${sessions.length} local session(s). Default output folder: ${defaultOutputDir}`,
+            text:
+              `Opened Chat Exporter panel with ${sessions.length} local session(s). ` +
+              `Default output folder: ${defaultOutputDir}\n` +
+              `Local Web UI: ${webUiUrl}`,
           },
         ],
         structuredContent: {
@@ -263,8 +353,26 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           detectedBrowser,
           preselectedAgent: agentArg,
           preselectedSession,
+          webUiUrl,
+          browserOpened,
           agents: getAllParsers().map((p) => p.id),
         },
+      };
+    }
+
+    if (name === 'chat_exporter_statusline') {
+      const uiServer = await ensureLocalUiServer();
+      const webUiUrl = uiServer.buildUrl({ agent: 'codex' });
+      return {
+        content: [
+          {
+            type: 'text',
+            text:
+              `Select "Chat Exporter" in /statusline to display a clickable Export Chat link. ` +
+              `Local Web UI: ${webUiUrl}`,
+          },
+        ],
+        structuredContent: { webUiUrl, resourceUri: STATUSLINE_URI },
       };
     }
 

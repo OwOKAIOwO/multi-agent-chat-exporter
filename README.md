@@ -9,12 +9,12 @@
 | 助手 | 状态 | 说明 |
 | :--- | :--- | :--- |
 | Antigravity | 已跑通 | 在本机 6 个真实会话上验证过列表、轮次筛选、模型筛选和四种格式导出 |
-| Codex | 基础解析已完成 | 按公开 JSONL 格式写了解析器和单元测试，还没在真实安装环境核对 |
+| Codex | 已跑通 | 已在本机 Codex `0.180.0-alpha.5.1` 真实环境验证插件安装、无审批阻塞调用、`open_exporter` 本地 Web UI 及四种格式导出 |
 | Claude Code | 基础解析已完成 | 按公开 JSONL 格式写了解析器和单元测试，还没在真实安装环境核对 |
 | DSH (DeepSeek Harness) | 基础解析已完成 | 已验证能解压本机 Zstd 压缩的 `v4` 种子日志，多轮真实对话样本待核对 |
 | Cline / OpenCode / Kilo Code / Cursor Agent | 规划中 | 后续慢慢接，计划标为 experimental |
 
-其他助手会等有真实样本后陆续校准（预计12.30日前适配完成Codex和DSH）。你在装有对应助手的电脑上跑一次 `mace probe`（只打印字段结构，不打印聊天内容），就能看出格式对不对。
+其他助手会等有真实样本后陆续校准（Codex 已完成真实环境适配，DSH 预计12.30日前完成）。你在装有对应助手的电脑上跑一次 `mace probe`（只打印字段结构，不打印聊天内容），就能看出格式对不对。
 
 ## 在 Antigravity 里直接用（插件方式）
 
@@ -40,7 +40,25 @@ npm run build
   - “看看 `<session-id>` 有哪几轮对话，把第 1 轮导出成 PNG”
   - “把 `<session-id>` 里 `gemini-4-neon-high` 的回复导出成 Markdown 存到 `exports/neon.md`”
 
-插件暴露了五个工具：`open_exporter`（打开交互面板）、`list_sessions`、`list_turns`、`export_session`、`probe_agents`。导出默认开启脱敏，遇到读不了或缺少开头的内容会原样把 `warnings` 告诉你。
+插件暴露了这些工具：`open_exporter`（打开交互面板或返回本地 `127.0.0.1` Web UI 链接）、`list_sessions`、`list_turns`、`export_session`、`probe_agents`，以及给 Codex 页脚用的 `chat_exporter_statusline`。导出默认开启脱敏，遇到读不了或缺少开头的内容会原样把 `warnings` 告诉你。
+
+## 在 Codex 里直接用（独立按钮 + 页脚链接）
+
+Codex 目前不渲染 Antigravity 那种侧边栏 iframe，但支持插件按钮、`/statusline` 页脚链接，以及本机 `127.0.0.1` 网页界面。仓库里自带了可移植的 `codex-plugin/` 和安装脚本（不写入任何个人路径）：
+
+```powershell
+cd <path-to-repo>/multi-agent-chat-exporter
+npm install
+npm run install:codex
+```
+
+脚本会编译项目，把包含当前机器 `node` 和 `dist/mcp-server.js` 路径的本地 marketplace 放到 `~/.codex/local-marketplaces/multi-agent-chat-exporter`，安装 `multi-agent-chat-exporter@local-chat-exporter`（如果以前装过旧的独立 `multi_agent_chat_exporter` MCP 配置，会自动清理）。装完重启 Codex Desktop / CLI 即可看到三个入口：
+
+- **输入框 `@Chat Exporter` 按钮 / 插件菜单**：带导出图标，点击可选默认操作，或让它调用 `open_exporter(agent="codex", openBrowser=true)` 直接打开本地浏览器面板。只读工具默认自动放行，写入文件的 `export_session` 仍会弹确认。
+- **`/statusline` 页脚常驻链接**：在 Codex 里输入 `/statusline` 选择 **Chat Exporter**，底部会多出一个可点击的 **`Export Chat`** 链接，打开后自动预选当前会话 ID。
+- **独立网页按钮界面**：不想通过对话框时，直接运行 `npm run ui`（或 `node dist/cli.js ui --agent codex`），浏览器会打开只绑定 `127.0.0.1`、带随机 CSRF token 和严格 CSP 的本地界面，选完范围和格式点 **导出** 即可。
+
+通过 `open_exporter` 或 `/statusline` 打开的网页服务随 Codex 进程生命周期运行；需要长期常驻时用 `npm run ui`。
 
 ## 命令行使用（CLI）
 
@@ -51,6 +69,10 @@ npm run build
 ```powershell
 npm install
 npm run build
+
+# 启动独立本地 Web UI（只绑定 127.0.0.1，带随机令牌，不联网）
+npm run ui
+node dist/cli.js ui --agent codex --no-open
 
 # 列出所有会话（支持 --agent / --model / --since / --until / --query / --workspace / --limit / --json）
 node dist/cli.js list-sessions --agent antigravity

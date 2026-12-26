@@ -1,0 +1,22 @@
+{
+  "name": "multi-agent-chat-exporter",
+  "version": "0.5.0",
+  "description": "离线只读导出本地编码助手聊天记录（Markdown / HTML / PDF / PNG 长截图），支持按整段、轮次或模型筛选，默认脱敏。",
+  "license": "MIT",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Chat Exporter",
+    "shortDescription": "离线导出聊天记录为 MD / HTML / PDF / PNG",
+    "longDescription": "纯本地离线、只读原始会话记录的聊天导出插件。点击 @Chat Exporter 或启用 /statusline 页脚链接即可打开本地 Web UI，自由选择对话范围（整段 / 指定轮次 / 按模型筛选）和导出格式（Markdown / HTML / PDF / PNG 长截图），默认开启密钥脱敏。",
+    "composerIcon": "./assets/exporter.svg",
+    "logo": "./assets/exporter.svg",
+    "category": "Productivity",
+    "capabilities": ["Interactive", "Read", "Write"],
+    "defaultPrompt": [
+      "打开本地 Chat Exporter 面板（open_exporter，agent='codex'，openBrowser=true）",
+      "把最近一次 Codex 对话的最后一轮导出为 PDF",
+      "列出我最近的本地 Codex 对话和使用的模型"
+    ]
+  }
+}

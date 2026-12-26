@@ -13,7 +13,7 @@ This workflow uses the `multi-agent-chat-exporter` MCP tools (all local, offline
 ## Steps
 
 0. **Interactive panel option**:
-   If the user asks for a visual button/panel to pick scope and format interactively, call `open_exporter` (opens the **Chat Exporter** MCP App in the side pane / sidebar).
+   If the user asks for a visual button/panel to pick scope and format interactively, call `open_exporter` (opens the **Chat Exporter** MCP App in Antigravity, or returns a local `127.0.0.1` Web UI link in Codex; pass `openBrowser: true` to launch the browser directly). In Codex CLI/Desktop, users can also select **Chat Exporter** in `/statusline` for a persistent footer link.
 
 1. **Discover sessions (if session ID is unknown)**:
    Call `list_sessions` with optional `agent`, `model`, `since`, `until`, `query`, `workspace`, and `limit`.

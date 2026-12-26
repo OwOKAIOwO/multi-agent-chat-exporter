@@ -24,12 +24,136 @@ import {
   walkFiles,
 } from '../utils/fs.js';
 
-function findRolloutFiles(baseDir: string): string[] {
-  const sessionsDir = path.join(baseDir, 'sessions');
-  return walkFiles(sessionsDir, 6).filter((fp) => {
-    const base = path.basename(fp);
-    return base.startsWith('rollout-') && base.endsWith('.jsonl');
-  });
+interface CodexThreadRow {
+  id: string;
+  rolloutPath?: string;
+  title?: string;
+  cwd?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+interface SqliteDbLike {
+  prepare(sql: string): { all(): Array<Record<string, unknown>> };
+  close(): void;
+}
+
+function findLatestStateDb(baseDir: string): string | undefined {
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(baseDir);
+  } catch {
+    return undefined;
+  }
+  const matches = entries
+    .map((name) => {
+      const m = name.match(/^state_(\d+)\.sqlite$/);
+      return m ? { name, ver: Number(m[1]) } : undefined;
+    })
+    .filter((x): x is { name: string; ver: number } => Boolean(x))
+    .sort((a, b) => b.ver - a.ver);
+  return matches[0] ? path.join(baseDir, matches[0].name) : undefined;
+}
+
+async function readCodexThreadMap(
+  baseDir: string,
+): Promise<{ dbPath?: string; threads: Map<string, CodexThreadRow> }> {
+  const dbPath = findLatestStateDb(baseDir);
+  const threads = new Map<string, CodexThreadRow>();
+  if (!dbPath) return { threads };
+
+  let db: SqliteDbLike | undefined;
+  try {
+    const sqliteMod = (await import('node:sqlite' as string)) as {
+      DatabaseSync?: new (file: string, options: { readOnly: boolean }) => SqliteDbLike;
+    };
+    if (typeof sqliteMod.DatabaseSync !== 'function') return { dbPath, threads };
+    db = new sqliteMod.DatabaseSync(dbPath, { readOnly: true });
+    const rows = db
+      .prepare('SELECT id, rollout_path, created_at, updated_at, cwd, title FROM threads')
+      .all();
+    for (const row of rows) {
+      const id = typeof row.id === 'string' ? row.id : '';
+      if (!id) continue;
+      threads.set(id, {
+        id,
+        rolloutPath: typeof row.rollout_path === 'string' && row.rollout_path ? row.rollout_path : undefined,
+        title: typeof row.title === 'string' && row.title.trim() ? row.title.trim() : undefined,
+        cwd: typeof row.cwd === 'string' && row.cwd.trim() ? row.cwd.trim() : undefined,
+        createdAt: toIsoTimestamp(row.created_at),
+        updatedAt: toIsoTimestamp(row.updated_at),
+      });
+    }
+  } catch {
+    // Gracefully degrade if node:sqlite is unavailable, locked, or schema differs.
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // Ignore close errors.
+    }
+  }
+  return { dbPath, threads };
+}
+
+function normalizeFsPath(fp: string): string {
+  let normalized = fp.trim();
+  if (normalized.startsWith('\\\\?\\UNC\\')) {
+    normalized = `\\\\${normalized.slice('\\\\?\\UNC\\'.length)}`;
+  } else if (normalized.startsWith('\\\\?\\')) {
+    normalized = normalized.slice('\\\\?\\'.length);
+  }
+  return path.resolve(normalized);
+}
+
+function isInjectedUserPreamble(text: string): boolean {
+  const trimmed = text.trimStart();
+  return (
+    trimmed.startsWith('# AGENTS.md instructions') ||
+    trimmed.startsWith('<environment_context>') ||
+    trimmed.startsWith('<INSTRUCTIONS>') ||
+    trimmed.startsWith('<permissions instructions>') ||
+    trimmed.startsWith('<user_instructions>')
+  );
+}
+
+const INTERNAL_TOP_LEVEL_TYPES = new Set([
+  'turn_context',
+  'compacted',
+  'world_state',
+  'token_usage_record',
+]);
+
+function findRolloutFiles(baseDir: string, threadMap?: Map<string, CodexThreadRow>): string[] {
+  const seen = new Set<string>();
+  const results: string[] = [];
+  const add = (fp: string): void => {
+    const resolved = normalizeFsPath(fp);
+    const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+    if (seen.has(key)) return;
+    seen.add(key);
+    results.push(resolved);
+  };
+
+  for (const sub of ['sessions', 'archived_sessions']) {
+    for (const fp of walkFiles(path.join(baseDir, sub), 6)) {
+      const base = path.basename(fp);
+      if (base.startsWith('rollout-') && base.endsWith('.jsonl')) {
+        add(fp);
+      }
+    }
+  }
+
+  if (threadMap) {
+    for (const row of threadMap.values()) {
+      if (row.rolloutPath) {
+        const clean = normalizeFsPath(row.rolloutPath);
+        if (fs.existsSync(clean)) add(clean);
+      }
+    }
+  }
+
+  return results;
 }
 
 function inferIdFromFilename(filePath: string): string {
@@ -76,7 +200,8 @@ export class CodexParser implements AgentParser {
   async listSessions(): Promise<SessionSummary[]> {
     const summaries: SessionSummary[] = [];
     for (const baseDir of this.resolveBaseDirs()) {
-      for (const filePath of findRolloutFiles(baseDir)) {
+      const { threads } = await readCodexThreadMap(baseDir);
+      for (const filePath of findRolloutFiles(baseDir, threads)) {
         let sessionId = inferIdFromFilename(filePath);
         let workspace: string | undefined;
         let cliVersion: string | undefined;
@@ -103,10 +228,15 @@ export class CodexParser implements AgentParser {
             } else if (rec.type === 'turn_context' && payload && typeof payload.model === 'string' && payload.model.trim()) {
               modelSet.add(payload.model.trim());
             } else if (rec.type === 'response_item' && payload?.type === 'message') {
-              messageCount += 1;
+              const text = extractTextContent(payload.content);
               if (payload.role === 'user') {
-                turnCount += 1;
-                if (!title) title = truncateTitle(extractTextContent(payload.content));
+                if (!isInjectedUserPreamble(text)) {
+                  messageCount += 1;
+                  turnCount += 1;
+                  if (!title) title = truncateTitle(text);
+                }
+              } else if (payload.role === 'assistant') {
+                messageCount += 1;
               }
             } else if (rec.type === 'event_msg' && payload?.type === 'user_message' && !title) {
               title = truncateTitle(extractTextContent(payload.message ?? payload.text));
@@ -116,6 +246,7 @@ export class CodexParser implements AgentParser {
           // Keep filename-based entry if file cannot be read.
         }
 
+        const threadRow = threads.get(sessionId);
         let mtimeIso: string | undefined;
         try {
           mtimeIso = fs.statSync(filePath).mtime.toISOString();
@@ -126,12 +257,12 @@ export class CodexParser implements AgentParser {
         summaries.push({
           sessionId,
           agent: this.id,
-          title: title || sessionId,
-          createdAt: firstTime ?? mtimeIso,
-          updatedAt: lastTime ?? mtimeIso,
+          title: threadRow?.title || title || sessionId,
+          createdAt: firstTime ?? threadRow?.createdAt ?? mtimeIso,
+          updatedAt: lastTime ?? threadRow?.updatedAt ?? mtimeIso,
           sourcePath: filePath,
           formatVersion: cliVersion ? `rollout (${cliVersion})` : 'rollout-jsonl',
-          workspace,
+          workspace: workspace ?? threadRow?.cwd,
           messageCount: messageCount || undefined,
           turnCount: turnCount || undefined,
           models: modelSet.size > 0 ? [...modelSet] : undefined,
@@ -224,10 +355,19 @@ export class CodexParser implements AgentParser {
                 : 'system';
           const content = extractTextContent(payload.content);
           if (role === 'user') {
-            flushReasoningToStandalone(timestamp);
-            if (!firstUserTitle && content.trim()) firstUserTitle = truncateTitle(content);
-            lastAssistantMsg = undefined;
-            rawMessages.push({ role, content, timestamp, meta: { eventType: type, subtype: subType } });
+            if (isInjectedUserPreamble(content)) {
+              rawMessages.push({
+                role: 'system',
+                content,
+                timestamp,
+                meta: { internal: true, eventType: type, subtype: 'injected_context' },
+              });
+            } else {
+              flushReasoningToStandalone(timestamp);
+              if (!firstUserTitle && content.trim()) firstUserTitle = truncateTitle(content);
+              lastAssistantMsg = undefined;
+              rawMessages.push({ role, content, timestamp, meta: { eventType: type, subtype: subType } });
+            }
           } else if (role === 'assistant') {
             const msg: UnifiedMessage = {
               role,
@@ -328,7 +468,7 @@ export class CodexParser implements AgentParser {
             meta: { internal: true, eventType: type, subtype: subType },
           });
         }
-      } else if (type === 'turn_context' || type === 'compacted') {
+      } else if (INTERNAL_TOP_LEVEL_TYPES.has(type)) {
         if (type === 'turn_context' && typeof payload.model === 'string' && payload.model.trim()) {
           currentModel = payload.model.trim();
           modelSet.add(currentModel);
@@ -356,10 +496,22 @@ export class CodexParser implements AgentParser {
       warnings.push(`Encountered unrecognized Codex event type: "${unknown}".`);
     }
 
+    let dbTitle: string | undefined;
+    for (const baseDir of this.resolveBaseDirs()) {
+      const { threads } = await readCodexThreadMap(baseDir);
+      const row = threads.get(sessionId);
+      if (row) {
+        dbTitle = row.title;
+        if (!cwd && row.cwd) cwd = row.cwd;
+        if (!updatedAt && row.updatedAt) updatedAt = row.updatedAt;
+        break;
+      }
+    }
+
     return {
       sessionId,
       agent: this.id,
-      title: firstUserTitle || sessionId,
+      title: dbTitle || firstUserTitle || sessionId,
       createdAt,
       updatedAt,
       sourcePath: filePath,
@@ -377,9 +529,13 @@ export class CodexParser implements AgentParser {
     const allFiles: string[] = [];
     const notes: string[] = [];
     for (const dir of existingDirs) {
-      const files = findRolloutFiles(dir);
+      const { dbPath, threads } = await readCodexThreadMap(dir);
+      const files = findRolloutFiles(dir, threads);
       allFiles.push(...files);
-      notes.push(`Found ${files.length} rollout JSONL file(s) in ${path.join(dir, 'sessions')}`);
+      notes.push(`Found ${files.length} rollout JSONL file(s) across sessions/, archived_sessions/, and state DB in ${dir}`);
+      if (dbPath) {
+        notes.push(`Detected ${path.basename(dbPath)} with ${threads.size} row(s) in threads.`);
+      }
     }
     if (existingDirs.length === 0) {
       notes.push(`No Codex directory found. Checked: ${baseDirs.join(', ')}`);

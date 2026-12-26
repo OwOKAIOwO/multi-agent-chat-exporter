@@ -7,10 +7,12 @@ import {
   listTurnsWorkflow,
 } from './service.js';
 import type { AgentId } from './types.js';
+import { openUrlInBrowser, startLocalUiServer } from './web-ui.js';
 
-const USAGE = `multi-agent-chat-exporter (mace) v0.3.0 — Offline read-only coding agent chat exporter
+const USAGE = `multi-agent-chat-exporter (mace) v0.5.0 — Offline read-only coding agent chat exporter
 
 Usage:
+  mace ui [--port <n>] [--agent <id>] [--session <id>] [--no-open]
   mace list-sessions [--agent <antigravity|codex|claude-code|dsh|all>] [--json]
                      [--since <date>] [--until <date>] [--query <text>]
                      [--workspace <text>] [--model <pattern>] [--limit <n>]
@@ -98,6 +100,8 @@ async function main(): Promise<void> {
       'expand-tools': { type: 'boolean', default: false },
       'embed-media': { type: 'boolean', default: false },
       width: { type: 'string' },
+      port: { type: 'string' },
+      'no-open': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -106,6 +110,38 @@ async function main(): Promise<void> {
   if (values.help || !command) {
     process.stdout.write(USAGE);
     process.exitCode = values.help ? 0 : 1;
+    return;
+  }
+
+  if (command === 'ui') {
+    const portRaw = values.port;
+    let port = 0;
+    if (portRaw !== undefined) {
+      port = Number(portRaw);
+      if (!Number.isInteger(port) || port < 0 || port > 65535) {
+        throw new Error(`Invalid --port "${portRaw}". Expected an integer between 0 and 65535.`);
+      }
+    }
+    const uiServer = await startLocalUiServer({ port, unref: false });
+    const launchUrl = uiServer.buildUrl({
+      agent: values.agent && values.agent !== 'all' ? values.agent : undefined,
+      session: values.session,
+    });
+    process.stdout.write(`Chat Exporter local UI running at:\n${launchUrl}\n`);
+    process.stdout.write('Bound strictly to 127.0.0.1 (offline, read-only). Press Ctrl+C to stop.\n');
+    if (!values['no-open']) {
+      const opened = await openUrlInBrowser(launchUrl);
+      if (!opened) {
+        process.stderr.write('[warn] Could not auto-open browser; open the URL above manually.\n');
+      }
+    }
+    await new Promise<void>((resolve) => {
+      const shutdown = () => {
+        void uiServer.close().finally(resolve);
+      };
+      process.once('SIGINT', shutdown);
+      process.once('SIGTERM', shutdown);
+    });
     return;
   }
 

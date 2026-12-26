@@ -1,0 +1,20 @@
+{
+  "name": "local-chat-exporter",
+  "interface": {
+    "displayName": "Local Chat Exporter"
+  },
+  "plugins": [
+    {
+      "name": "multi-agent-chat-exporter",
+      "source": {
+        "source": "local",
+        "path": "./codex-plugin"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

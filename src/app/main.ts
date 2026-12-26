@@ -80,7 +80,11 @@ const state = {
   previewNote: '',
 };
 
-const app = new App({ name: 'Chat Exporter', version: '0.4.0' }, {});
+const isHttpMode =
+  window.location.protocol === 'http:' || window.location.protocol === 'https:';
+const urlParams = isHttpMode ? new URLSearchParams(window.location.search) : null;
+const httpToken = urlParams?.get('token') ?? '';
+const app = isHttpMode ? null : new App({ name: 'Chat Exporter', version: '0.5.0' }, {});
 
 function sessionKey(s: SessionItem): string {
   return `${s.agent}::${s.sessionId}`;
@@ -163,6 +167,48 @@ function extractToolText(res: unknown): string {
   return first?.text ?? '';
 }
 
+async function callBackendJson<T>(
+  toolName: 'list_sessions' | 'list_turns' | 'export_session',
+  args: Record<string, unknown>,
+  fallbackErr: string,
+): Promise<T> {
+  if (isHttpMode) {
+    const route =
+      toolName === 'list_sessions'
+        ? '/api/list-sessions'
+        : toolName === 'list_turns'
+          ? '/api/list-turns'
+          : '/api/export';
+    const resp = await fetch(route, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Mace-Token': httpToken,
+      },
+      body: JSON.stringify(args),
+    });
+    const text = await resp.text();
+    let data: unknown = undefined;
+    try {
+      data = text ? JSON.parse(text) : undefined;
+    } catch {
+      // Leave undefined so the fallback error is surfaced.
+    }
+    if (!resp.ok) {
+      const msg = (data as { error?: string } | undefined)?.error || text || fallbackErr;
+      throw new Error(msg);
+    }
+    return data as T;
+  }
+
+  const res = await app!.callServerTool({ name: toolName, arguments: args });
+  const text = extractToolText(res);
+  if (res.isError) {
+    throw new Error(text || fallbackErr);
+  }
+  return JSON.parse(text) as T;
+}
+
 async function loadSessions(): Promise<void> {
   state.loadingSessions = true;
   state.error = '';
@@ -171,11 +217,7 @@ async function loadSessions(): Promise<void> {
     const args: Record<string, unknown> = { limit: 40 };
     if (state.agentFilter !== 'all') args.agent = state.agentFilter;
     if (state.query.trim()) args.query = state.query.trim();
-    const res = await app.callServerTool({ name: 'list_sessions', arguments: args });
-    if (res.isError) {
-      throw new Error(extractToolText(res) || '加载会话失败');
-    }
-    const list = JSON.parse(extractToolText(res)) as SessionItem[];
+    const list = await callBackendJson<SessionItem[]>('list_sessions', args, '加载会话失败');
     state.sessions = Array.isArray(list) ? list : [];
     if (!state.sessions.some((s) => sessionKey(s) === state.selectedKey)) {
       state.selectedKey = state.sessions[0] ? sessionKey(state.sessions[0]) : '';
@@ -205,19 +247,16 @@ async function loadTurns(): Promise<void> {
   state.customTurnSpec = '';
   render();
   try {
-    const res = await app.callServerTool({
-      name: 'list_turns',
-      arguments: {
+    const list = await callBackendJson<TurnItem[]>(
+      'list_turns',
+      {
         agent: s.agent,
         session: s.sessionId,
         includeReasoning: state.includeReasoning,
         includeToolCalls: state.includeToolCalls,
       },
-    });
-    if (res.isError) {
-      throw new Error(extractToolText(res) || '加载轮次失败');
-    }
-    const list = JSON.parse(extractToolText(res)) as TurnItem[];
+      '加载轮次失败',
+    );
     state.turns = Array.isArray(list) ? list : [];
   } catch (err) {
     state.turnsError = err instanceof Error ? err.message : String(err);
@@ -285,12 +324,7 @@ async function runExport(): Promise<void> {
   state.exporting = true;
   render();
   try {
-    const res = await app.callServerTool({ name: 'export_session', arguments: args });
-    const text = extractToolText(res);
-    if (res.isError) {
-      throw new Error(text || '导出失败');
-    }
-    state.result = JSON.parse(text) as ExportReceipt;
+    state.result = await callBackendJson<ExportReceipt>('export_session', args, '导出失败');
   } catch (err) {
     state.error = err instanceof Error ? err.message : String(err);
   } finally {
@@ -300,6 +334,7 @@ async function runExport(): Promise<void> {
 }
 
 async function openPreview(fileUri: string): Promise<void> {
+  if (!app) return;
   state.previewNote = '';
   try {
     const res = (await app.request(
@@ -696,12 +731,25 @@ function renderResult(): Node | null {
     list,
   );
 
-  if (r.outputFileUris && r.outputFileUris.length > 0 && (r.format === 'md' || r.format === 'html' || r.format === 'png')) {
+  if (!isHttpMode && r.outputFileUris && r.outputFileUris.length > 0 && (r.format === 'md' || r.format === 'html' || r.format === 'png')) {
     const previewBtn = el('button', { type: 'button' }, '在侧边栏预览');
     previewBtn.addEventListener('click', () => {
       void openPreview(r.outputFileUris![0]);
     });
     box.append(el('div', { className: 'row' }, previewBtn));
+  } else if (isHttpMode && r.outputFiles.length > 0) {
+    const copyBtn = el('button', { type: 'button' }, '复制文件路径');
+    copyBtn.addEventListener('click', async () => {
+      const target = r.outputFiles[0];
+      try {
+        await navigator.clipboard.writeText(target);
+        state.previewNote = `已复制路径：${target}`;
+      } catch {
+        state.previewNote = `当前浏览器不允许自动复制，请手动复制：${target}`;
+      }
+      render();
+    });
+    box.append(el('div', { className: 'row' }, copyBtn));
   }
   if (state.previewNote) {
     box.append(el('div', { className: 'hint' }, state.previewNote));
@@ -726,6 +774,7 @@ function renderExportPanel(): HTMLElement {
     return el(
       'main',
       { className: 'panel' },
+      state.error ? renderResult() : null,
       el('div', { className: 'empty' }, '请先在左侧选择一个会话。'),
     );
   }
@@ -792,31 +841,66 @@ function applyInitialPayload(payload?: OpenExporterPayload): void {
   render();
 }
 
-// Register handlers BEFORE connect() so no host notification is missed.
-app.ontoolinput = ({ arguments: args }) => {
-  const a = (args ?? {}) as { agent?: string; session?: string };
-  if (a.agent) state.agentFilter = a.agent;
-  render();
-};
+if (app) {
+  // Register handlers BEFORE connect() so no host notification is missed.
+  app.ontoolinput = ({ arguments: args }) => {
+    const a = (args ?? {}) as { agent?: string; session?: string };
+    if (a.agent) state.agentFilter = a.agent;
+    render();
+  };
 
-app.ontoolresult = (result) => {
-  const payload = result?.structuredContent as OpenExporterPayload | undefined;
-  if (payload && Array.isArray(payload.sessions)) {
-    applyInitialPayload(payload);
-  } else {
-    void loadSessions();
-  }
-};
+  app.ontoolresult = (result) => {
+    const payload = result?.structuredContent as OpenExporterPayload | undefined;
+    if (payload && Array.isArray(payload.sessions)) {
+      applyInitialPayload(payload);
+    } else {
+      void loadSessions();
+    }
+  };
 
-app.onhostcontextchanged = (ctx) => {
-  if (ctx.theme) applyDocumentTheme(ctx.theme);
-  if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
-};
+  app.onhostcontextchanged = (ctx) => {
+    if (ctx.theme) applyDocumentTheme(ctx.theme);
+    if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+  };
+}
 
 async function boot(): Promise<void> {
+  if (isHttpMode) {
+    if (!httpToken) {
+      state.error = '缺少访问令牌，请通过 mace ui 或 open_exporter 给出的本地链接打开。';
+      render();
+      return;
+    }
+    state.loadingSessions = true;
+    render();
+    try {
+      const initParams = new URLSearchParams();
+      const agent = urlParams?.get('agent');
+      const session = urlParams?.get('session');
+      if (agent) initParams.set('agent', agent);
+      if (session) initParams.set('session', session);
+      const qs = initParams.toString();
+      const resp = await fetch(`/api/init${qs ? `?${qs}` : ''}`, {
+        headers: { 'X-Mace-Token': httpToken },
+      });
+      const text = await resp.text();
+      const payload = text ? (JSON.parse(text) as OpenExporterPayload & { error?: string }) : {};
+      if (!resp.ok) {
+        throw new Error(payload.error || text || '初始化本地 UI 失败');
+      }
+      applyInitialPayload(payload);
+    } catch (err) {
+      state.error = err instanceof Error ? err.message : String(err);
+    } finally {
+      state.loadingSessions = false;
+      render();
+    }
+    return;
+  }
+
   try {
-    await app.connect();
-    const ctx = app.getHostContext();
+    await app!.connect();
+    const ctx = app!.getHostContext();
     if (ctx?.theme) applyDocumentTheme(ctx.theme);
     if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
     render();

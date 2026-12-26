@@ -109,6 +109,25 @@ before(() => {
         payload: { model: 'gpt-codex' },
       }),
       JSON.stringify({
+        timestamp: '2026-01-15T10:00:01.200Z',
+        type: 'world_state',
+        payload: { full: true, state: {} },
+      }),
+      JSON.stringify({
+        timestamp: '2026-01-15T10:00:01.500Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: '# AGENTS.md instructions\n\n<INSTRUCTIONS>ignore</INSTRUCTIONS>' }],
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-01-15T10:00:01.800Z',
+        type: 'token_usage_record',
+        payload: { model: 'gpt-codex' },
+      }),
+      JSON.stringify({
         timestamp: '2026-01-15T10:00:02.000Z',
         type: 'response_item',
         payload: {
@@ -311,6 +330,8 @@ describe('multi-agent-chat-exporter v0.1', () => {
     const session = await getParser('codex').parseSession('11111111');
     assert.equal(session.formatVersion, 'rollout (0.42.0)');
     assert.equal(session.meta?.cwd, '/repo');
+    assert.equal(session.warnings, undefined);
+    assert.equal(session.title, 'Summarize README');
     assert.equal(session.messages.length, 3);
     assert.equal(session.messages[0].content, 'Summarize README');
     assert.equal(session.messages[1].reasoning, 'Need to read README.md');

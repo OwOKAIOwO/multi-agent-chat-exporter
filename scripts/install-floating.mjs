@@ -103,6 +103,8 @@ function installWindows() {
 
   const wscriptPath = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
   const shortcutScript = [
+    "$legacyStartup = Join-Path ([Environment]::GetFolderPath('Startup')) $env:MACE_LNK_NAME",
+    'if (Test-Path -LiteralPath $legacyStartup) { Remove-Item -LiteralPath $legacyStartup -Force -ErrorAction SilentlyContinue }',
     "$wsh = New-Object -ComObject WScript.Shell",
     "$targets = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))",
     'foreach ($dir in $targets) {',
@@ -168,8 +170,8 @@ function installMac() {
   <key>CFBundleName</key><string>Chat Exporter</string>
   <key>CFBundleIdentifier</key><string>com.mace.chat-exporter-float</string>
   <key>CFBundleExecutable</key><string>ChatExporterFloat</string>
-  <key>CFBundleVersion</key><string>0.7.0</string>
-  <key>CFBundleShortVersionString</key><string>0.7.0</string>
+  <key>CFBundleVersion</key><string>0.8.0</string>
+  <key>CFBundleShortVersionString</key><string>0.8.0</string>
   <key>LSUIElement</key><true/>
 </dict>
 </plist>
@@ -195,6 +197,9 @@ function installMac() {
         'Tip: run "xcode-select --install" and re-run "npm run install:float" to compile the native floating orb.\n',
     );
   }
+
+  const legacyPlist = path.join(os.homedir(), 'Library', 'LaunchAgents', 'com.mace.chat-exporter-float.plist');
+  if (fs.existsSync(legacyPlist)) fs.rmSync(legacyPlist, { force: true });
 
   if (!noLaunch) {
     const child = spawn('open', [appDir], { detached: true, stdio: 'ignore' });

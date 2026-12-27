@@ -2,7 +2,9 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# Single-instance guard so clicking the shortcut never spawns duplicate orbs.
+$script:codexBound = ($args -contains '--codex-bound') -or ($args -contains '-CodexBound')
+
+# Single-instance guard so clicking the shortcut or Codex auto-launch never spawns duplicate orbs.
 $createdNew = $false
 $script:mutex = New-Object System.Threading.Mutex($true, 'Local\MaceChatExporterFloat_v1', [ref]$createdNew)
 if (-not $createdNew) {
@@ -10,6 +12,9 @@ if (-not $createdNew) {
 }
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing
+
+# Avoid D3D9 layered-window surface loss after Windows sleep / standby / GPU reset.
+[System.Windows.Media.RenderOptions]::ProcessRenderMode = [System.Windows.Interop.RenderMode]::SoftwareOnly
 
 if (-not ('MaceWin32' -as [type])) {
     Add-Type -TypeDefinition @"
@@ -25,6 +30,11 @@ public static class MaceWin32 {
         public int Bottom;
     }
 
+    public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+    public const uint SWP_NOSIZE = 0x0001;
+    public const uint SWP_NOMOVE = 0x0002;
+    public const uint SWP_NOACTIVATE = 0x0010;
+
     [DllImport("user32.dll")]
     public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
@@ -33,6 +43,9 @@ public static class MaceWin32 {
 
     [DllImport("user32.dll")]
     public static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 }
 "@
 }
@@ -41,10 +54,24 @@ $script:utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:maceDir = Join-Path $env:USERPROFILE '.mace'
 $script:configPath = Join-Path $script:maceDir 'launcher-config.json'
 $script:prefsPath = Join-Path $script:maceDir 'launcher-prefs.json'
+$script:logPath = Join-Path $script:maceDir 'float.log'
 $script:scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:ps1Path = $MyInvocation.MyCommand.Path
 $script:vbsPath = Join-Path $script:scriptDir 'launch-hidden.vbs'
 $script:startupLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Chat Exporter 悬浮图标.lnk'
+
+function Write-FloatLog([string]$msg) {
+    try {
+        if (-not (Test-Path -LiteralPath $script:maceDir)) {
+            New-Item -ItemType Directory -Force -Path $script:maceDir | Out-Null
+        }
+        if ((Test-Path -LiteralPath $script:logPath) -and ((Get-Item -LiteralPath $script:logPath).Length -gt 65536)) {
+            [System.IO.File]::WriteAllText($script:logPath, '', $script:utf8NoBom)
+        }
+        $line = "[{0}] {1}`n" -f ([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss')), $msg
+        [System.IO.File]::AppendAllText($script:logPath, $line, $script:utf8NoBom)
+    } catch {}
+}
 
 $script:hexRegex = '^#[0-9a-fA-F]{6}$'
 
@@ -78,7 +105,7 @@ $script:strings = @{
         agentMenu    = '默认助手'
         agentAll     = '全部助手'
         langMenu     = '语言 / Language'
-        startup      = '开机自动启动'
+        startup      = '跟随 Codex 自动启动'
         exit         = '退出悬浮图标'
         pillText     = '导出'
         tooltip      = '左键：一键导出聊天｜拖动：移动位置｜右键：换主题/液态玻璃/语言'
@@ -89,10 +116,10 @@ $script:strings = @{
         errTimeout   = 'Chat Exporter 启动超时'
         errTimeoutMs = '本地 Web UI 服务在 10 秒内未就绪。'
         errOpen      = '打开窗口失败'
-        startupOffT  = '已关闭开机自启'
-        startupOffM  = '以后双击桌面「Chat Exporter 悬浮图标」即可启动。'
-        startupOnT   = '已开启开机自启'
-        startupOnM   = '下次登录 Windows 会自动显示悬浮图标。'
+        startupOffT  = '已取消随 Codex 启动'
+        startupOffM  = '以后双击桌面「Chat Exporter 悬浮图标」即可手动打开。'
+        startupOnT   = '已绑定 Codex 自动启动'
+        startupOnM   = '下次打开 Codex 时会自动显示悬浮图标，关闭后自动退出。'
     }
     en = @{
         open         = 'Open Chat Exporter'
@@ -112,7 +139,7 @@ $script:strings = @{
         agentMenu    = 'Default Agent'
         agentAll     = 'All Agents'
         langMenu     = 'Language / 语言'
-        startup      = 'Launch at Startup'
+        startup      = 'Launch with Codex'
         exit         = 'Quit'
         pillText     = 'Export'
         tooltip      = 'Click: Export chats | Drag: Move | Right-click: Theme, color & language'
@@ -123,10 +150,10 @@ $script:strings = @{
         errTimeout   = 'Startup timed out'
         errTimeoutMs = 'Local Web UI did not become ready within 10 seconds.'
         errOpen      = 'Failed to open window'
-        startupOffT  = 'Startup disabled'
-        startupOffM  = 'Double-click the desktop shortcut to launch anytime.'
-        startupOnT   = 'Startup enabled'
-        startupOnM   = 'The floating icon will start automatically on sign-in.'
+        startupOffT  = 'Codex auto-launch off'
+        startupOffM  = 'Double-click the desktop shortcut to launch manually.'
+        startupOnT   = 'Bound to Codex'
+        startupOnM   = 'The floating icon now launches and closes with Codex.'
     }
 }
 
@@ -181,6 +208,7 @@ function Load-Prefs {
     $shape = 'orb'
     $mode = 'always'
     $agent = 'codex'
+    $bindCodex = $true
     $x = $null
     $y = $null
     if ($raw) {
@@ -195,6 +223,7 @@ function Load-Prefs {
         if ($raw.PSObject.Properties['shape'] -and (@('orb', 'pill') -contains [string]$raw.shape)) { $shape = [string]$raw.shape }
         if ($raw.PSObject.Properties['mode'] -and (@('always', 'codex') -contains [string]$raw.mode)) { $mode = [string]$raw.mode }
         if ($raw.PSObject.Properties['agent'] -and (@('codex', 'antigravity', 'claude-code', 'dsh', 'all') -contains [string]$raw.agent)) { $agent = [string]$raw.agent }
+        if ($raw.PSObject.Properties['bindCodex'] -and ($raw.bindCodex -is [bool])) { $bindCodex = [bool]$raw.bindCodex }
         if ($raw.PSObject.Properties['x'] -and $null -ne $raw.x) { $x = [double]$raw.x }
         if ($raw.PSObject.Properties['y'] -and $null -ne $raw.y) { $y = [double]$raw.y }
     }
@@ -207,6 +236,7 @@ function Load-Prefs {
         shape        = $shape
         mode         = $mode
         agent        = $agent
+        bindCodex    = $bindCodex
         x            = $x
         y            = $y
     }
@@ -225,6 +255,7 @@ function Save-Prefs([hashtable]$p) {
         shape        = [string]$p.shape
         mode         = [string]$p.mode
         agent        = [string]$p.agent
+        bindCodex    = [bool]$p.bindCodex
     }
     if ($null -ne $p.x) { $obj['x'] = [int][Math]::Round([double]$p.x) }
     if ($null -ne $p.y) { $obj['y'] = [int][Math]::Round([double]$p.y) }
@@ -247,6 +278,8 @@ $script:dragStartPt = $null
 $script:winStartX = 0.0
 $script:winStartY = 0.0
 $script:exiting = $false
+$script:recoveryCountdown = @()
+$script:codexAbsentTicks = 0
 
 # Liquid Glass WPF layout with Fresnel diagonal rim, upper lens sheen, and soft lower caustic bounce.
 $xaml = @"
@@ -421,10 +454,48 @@ function Get-DpiScale {
 
 function Clamp-WindowPosition {
     $area = [System.Windows.SystemParameters]::WorkArea
+    # Skip clamping if the display is asleep or transitioning to a collapsed rect.
+    if ($area.Width -lt 200 -or $area.Height -lt 200) { return }
     $maxX = [Math]::Max($area.Left, $area.Right - $script:window.Width)
     $maxY = [Math]::Max($area.Top, $area.Bottom - $script:window.Height)
     $script:window.Left = [Math]::Min([Math]::Max($script:window.Left, $area.Left), $maxX)
     $script:window.Top = [Math]::Min([Math]::Max($script:window.Top, $area.Top), $maxY)
+}
+
+function Refresh-TrayIcon {
+    if ($script:trayIcon) {
+        try {
+            $script:trayIcon.Visible = $false
+            $script:trayIcon.Visible = $true
+        } catch {}
+    }
+}
+
+function Ensure-TopmostAndVisible {
+    if ($script:exiting -or $script:window.Visibility -ne [System.Windows.Visibility]::Visible) { return }
+    try {
+        $script:window.WindowState = [System.Windows.WindowState]::Normal
+        $script:window.Opacity = 1.0
+        $script:window.Topmost = $true
+        Clamp-WindowPosition
+        $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($script:window)).Handle
+        if ($hwnd -ne [IntPtr]::Zero) {
+            [void][MaceWin32]::SetWindowPos(
+                $hwnd,
+                [MaceWin32]::HWND_TOPMOST,
+                0, 0, 0, 0,
+                ([MaceWin32]::SWP_NOMOVE -bor [MaceWin32]::SWP_NOSIZE -bor [MaceWin32]::SWP_NOACTIVATE)
+            )
+        }
+        $script:pillBorder.InvalidateVisual()
+    } catch {
+        Write-FloatLog "Ensure-TopmostAndVisible error: $($_.Exception.Message)"
+    }
+}
+
+function Schedule-Recovery {
+    # Trigger recovery passes at ~1s and ~2.5s after sleep resume / unlock / display change.
+    $script:recoveryCountdown = @(2, 5)
 }
 
 function Set-InitialPosition {
@@ -584,21 +655,17 @@ function Pick-CustomColor([int]$slot) {
     $dlg.Dispose()
 }
 
-function Toggle-Startup {
+function Toggle-BindCodex {
+    $script:prefs.bindCodex = -not [bool]$script:prefs.bindCodex
+    Save-Prefs $script:prefs
+    # Clean up legacy OS-boot startup shortcut if it still exists.
     if (Test-Path -LiteralPath $script:startupLnk) {
         Remove-Item -LiteralPath $script:startupLnk -Force -ErrorAction SilentlyContinue
-        Show-Balloon (S 'startupOffT') (S 'startupOffM') ([System.Windows.Forms.ToolTipIcon]::Info)
-    } else {
-        $wsh = New-Object -ComObject WScript.Shell
-        $sc = $wsh.CreateShortcut($script:startupLnk)
-        $sc.TargetPath = (Join-Path $env:SystemRoot 'System32\wscript.exe')
-        $sc.Arguments = "`"$($script:vbsPath)`" `"$($script:ps1Path)`""
-        $sc.WorkingDirectory = $script:scriptDir
-        if (Test-Path -LiteralPath $script:cfg.iconPath) {
-            $sc.IconLocation = "$($script:cfg.iconPath),0"
-        }
-        $sc.Save()
+    }
+    if ($script:prefs.bindCodex) {
         Show-Balloon (S 'startupOnT') (S 'startupOnM') ([System.Windows.Forms.ToolTipIcon]::Info)
+    } else {
+        Show-Balloon (S 'startupOffT') (S 'startupOffM') ([System.Windows.Forms.ToolTipIcon]::Info)
     }
     Update-MenuChecks
 }
@@ -754,7 +821,7 @@ function Build-Menus {
     [void]$tm.Items.Add($tLang)
 
     $script:trayStartupItem = New-Object System.Windows.Forms.ToolStripMenuItem((S 'startup'))
-    $script:trayStartupItem.Add_Click({ Toggle-Startup })
+    $script:trayStartupItem.Add_Click({ Toggle-BindCodex })
     [void]$tm.Items.Add($script:trayStartupItem)
 
     $tm.Items.Add('-') | Out-Null
@@ -862,7 +929,7 @@ function Build-Menus {
 
     $script:wpfStartupItem = New-Object System.Windows.Controls.MenuItem
     $script:wpfStartupItem.Header = S 'startup'
-    $script:wpfStartupItem.Add_Click({ Toggle-Startup })
+    $script:wpfStartupItem.Add_Click({ Toggle-BindCodex })
     [void]$wm.Items.Add($script:wpfStartupItem)
 
     [void]$wm.Items.Add((New-Object System.Windows.Controls.Separator))
@@ -903,9 +970,16 @@ function Update-MenuChecks {
     $script:wpfLangZh.IsChecked = ($script:prefs.lang -eq 'zh')
     $script:wpfLangEn.IsChecked = ($script:prefs.lang -eq 'en')
 
-    $startupOn = Test-Path -LiteralPath $script:startupLnk
-    $script:trayStartupItem.Checked = $startupOn
-    $script:wpfStartupItem.IsChecked = $startupOn
+    $bindOn = [bool]$script:prefs.bindCodex
+    $script:trayStartupItem.Checked = $bindOn
+    $script:wpfStartupItem.IsChecked = $bindOn
+}
+
+function Test-CodexRunning {
+    $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.ProcessName -in @('Codex', 'ChatGPT', 'codex') -or $_.MainWindowTitle -match 'Codex'
+    }
+    return [bool]($procs | Select-Object -First 1)
 }
 
 function Find-CodexWindowRect {
@@ -931,22 +1005,38 @@ function Sync-CodexWindowPosition {
     if ($script:prefs.mode -ne 'codex') {
         if ($script:window.Visibility -ne [System.Windows.Visibility]::Visible) {
             $script:window.Visibility = [System.Windows.Visibility]::Visible
+            Ensure-TopmostAndVisible
         }
         return
     }
     $rect = Find-CodexWindowRect
     if (-not $rect) {
-        $script:window.Visibility = [System.Windows.Visibility]::Hidden
+        if ($script:window.Visibility -ne [System.Windows.Visibility]::Hidden) {
+            $script:window.Visibility = [System.Windows.Visibility]::Hidden
+        }
         return
     }
-    $dpi = Get-DpiScale
-    $dipRight = $rect.Right / $dpi.X
-    $dipTop = $rect.Top / $dpi.Y
-    $dipBottom = $rect.Bottom / $dpi.Y
-    $script:window.Left = $dipRight - $script:window.Width - 18
-    $script:window.Top = $dipTop + (($dipBottom - $dipTop) * 0.62) - ($script:window.Height / 2)
+    if ($null -ne $script:prefs.x -and $null -ne $script:prefs.y) {
+        # Respect the user's dragged position instead of snapping back on every tick.
+        if ([Math]::Abs($script:window.Left - [double]$script:prefs.x) -gt 1) {
+            $script:window.Left = [double]$script:prefs.x
+        }
+        if ([Math]::Abs($script:window.Top - [double]$script:prefs.y) -gt 1) {
+            $script:window.Top = [double]$script:prefs.y
+        }
+    } else {
+        $dpi = Get-DpiScale
+        $dipRight = $rect.Right / $dpi.X
+        $dipTop = $rect.Top / $dpi.Y
+        $dipBottom = $rect.Bottom / $dpi.Y
+        $script:window.Left = $dipRight - $script:window.Width - 18
+        $script:window.Top = $dipTop + (($dipBottom - $dipTop) * 0.62) - ($script:window.Height / 2)
+    }
     Clamp-WindowPosition
-    $script:window.Visibility = [System.Windows.Visibility]::Visible
+    if ($script:window.Visibility -ne [System.Windows.Visibility]::Visible) {
+        $script:window.Visibility = [System.Windows.Visibility]::Visible
+        Ensure-TopmostAndVisible
+    }
 }
 
 # Subtle Liquid Glass hover lift
@@ -1006,32 +1096,93 @@ $script:pillBorder.Add_MouseLeftButtonUp({
     }
 })
 
-# Lightweight prefs watcher + Codex dock polling
+# Lightweight prefs watcher, Codex dock polling, Z-order heartbeat, and sleep recovery
 $script:pollTick = 0
 $script:pollTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:pollTimer.Interval = [TimeSpan]::FromMilliseconds(500)
 $script:pollTimer.Add_Tick({
-    $script:pollTick++
-    if ($script:prefs.mode -eq 'codex') { Sync-CodexWindowPosition }
-    if (($script:pollTick % 3) -eq 0 -and (Test-Path -LiteralPath $script:prefsPath)) {
-        try {
+    try {
+        $script:pollTick++
+
+        # Process pending post-sleep / unlock / display-change recovery passes.
+        if ($script:recoveryCountdown.Count -gt 0) {
+            $remaining = @()
+            $fireNow = $false
+            foreach ($cnt in $script:recoveryCountdown) {
+                $next = $cnt - 1
+                if ($next -le 0) { $fireNow = $true } else { $remaining += $next }
+            }
+            $script:recoveryCountdown = $remaining
+            if ($fireNow) {
+                Refresh-TrayIcon
+                if ($script:prefs.mode -eq 'codex') { Sync-CodexWindowPosition }
+                Ensure-TopmostAndVisible
+            }
+        }
+
+        if ($script:prefs.mode -eq 'codex') { Sync-CodexWindowPosition }
+
+        # Periodically re-assert HWND_TOPMOST so long idle sessions never bury the orb.
+        if (($script:pollTick % 10) -eq 0 -and -not $script:isDragging -and $script:window.Visibility -eq [System.Windows.Visibility]::Visible) {
+            Ensure-TopmostAndVisible
+        }
+
+        # When auto-launched by Codex MCP, exit cleanly ~15s after Codex exits.
+        if ($script:codexBound -and [bool]$script:prefs.bindCodex -and ($script:pollTick % 2) -eq 0) {
+            if (Test-CodexRunning) {
+                $script:codexAbsentTicks = 0
+            } else {
+                $script:codexAbsentTicks++
+                if ($script:codexAbsentTicks -ge 15) {
+                    Write-FloatLog 'Codex closed; exiting codex-bound floating icon.'
+                    Exit-FloatingApp
+                    return
+                }
+            }
+        }
+
+        if (($script:pollTick % 3) -eq 0 -and (Test-Path -LiteralPath $script:prefsPath)) {
             $mt = (Get-Item -LiteralPath $script:prefsPath).LastWriteTimeUtc
             if ($mt -gt $script:lastPrefsMtime) {
                 $script:lastPrefsMtime = $mt
                 $newPrefs = Load-Prefs
                 $langChanged = ($newPrefs.lang -ne $script:prefs.lang)
-                $changed = $langChanged -or ($newPrefs.theme -ne $script:prefs.theme) -or ($newPrefs.fillStyle -ne $script:prefs.fillStyle) -or ($newPrefs.customColor -ne $script:prefs.customColor) -or ($newPrefs.customColor2 -ne $script:prefs.customColor2) -or ($newPrefs.shape -ne $script:prefs.shape) -or ($newPrefs.mode -ne $script:prefs.mode) -or ($newPrefs.agent -ne $script:prefs.agent)
+                $changed = $langChanged -or ($newPrefs.theme -ne $script:prefs.theme) -or ($newPrefs.fillStyle -ne $script:prefs.fillStyle) -or ($newPrefs.customColor -ne $script:prefs.customColor) -or ($newPrefs.customColor2 -ne $script:prefs.customColor2) -or ($newPrefs.shape -ne $script:prefs.shape) -or ($newPrefs.mode -ne $script:prefs.mode) -or ($newPrefs.agent -ne $script:prefs.agent) -or ($newPrefs.bindCodex -ne $script:prefs.bindCodex)
                 $script:prefs = $newPrefs
                 if ($changed) {
                     if ($langChanged) { Build-Menus }
                     Apply-VisualState
                     if ($script:prefs.mode -eq 'codex') { Sync-CodexWindowPosition }
-                    else { $script:window.Visibility = [System.Windows.Visibility]::Visible; Clamp-WindowPosition }
+                    else { $script:window.Visibility = [System.Windows.Visibility]::Visible; Ensure-TopmostAndVisible }
                 }
             }
-        } catch {}
+        }
+    } catch {
+        Write-FloatLog "Timer tick error: $($_.Exception.Message)"
     }
 })
+
+# Subscribe to Windows sleep resume, lock/unlock, and display-change events.
+$script:powerHandler = [Microsoft.Win32.PowerModeChangedEventHandler]{
+    param($s, $e)
+    if ($e.Mode -eq [Microsoft.Win32.PowerModes]::Resume) {
+        try { $null = $script:window.Dispatcher.BeginInvoke([Action]{ Write-FloatLog 'Power resume recovery'; Schedule-Recovery }) } catch {}
+    }
+}
+$script:sessionHandler = [Microsoft.Win32.SessionSwitchEventHandler]{
+    param($s, $e)
+    if ($e.Reason -eq [Microsoft.Win32.SessionSwitchReason]::SessionUnlock) {
+        try { $null = $script:window.Dispatcher.BeginInvoke([Action]{ Write-FloatLog 'Session unlock recovery'; Schedule-Recovery }) } catch {}
+    }
+}
+$script:displayHandler = [EventHandler]{
+    param($s, $e)
+    try { $null = $script:window.Dispatcher.BeginInvoke([Action]{ Write-FloatLog 'Display change recovery'; Schedule-Recovery }) } catch {}
+}
+
+[Microsoft.Win32.SystemEvents]::add_PowerModeChanged($script:powerHandler)
+[Microsoft.Win32.SystemEvents]::add_SessionSwitch($script:sessionHandler)
+[Microsoft.Win32.SystemEvents]::add_DisplaySettingsChanged($script:displayHandler)
 
 $script:window.Add_Closed({
     Stop-UiServer
@@ -1050,7 +1201,13 @@ $script:pollTimer.Start()
 
 try {
     [void]$script:window.ShowDialog()
+} catch {
+    Write-FloatLog "ShowDialog fatal error: $($_.Exception.Message)"
+    throw
 } finally {
+    try { [Microsoft.Win32.SystemEvents]::remove_PowerModeChanged($script:powerHandler) } catch {}
+    try { [Microsoft.Win32.SystemEvents]::remove_SessionSwitch($script:sessionHandler) } catch {}
+    try { [Microsoft.Win32.SystemEvents]::remove_DisplaySettingsChanged($script:displayHandler) } catch {}
     Stop-UiServer
     if ($script:trayIcon) {
         $script:trayIcon.Visible = $false

@@ -21,6 +21,7 @@ import type { AgentId } from './types.js';
 import {
   ensureLocalUiServer,
   getDefaultOutputDir,
+  maybeAutoLaunchFloatingOrb,
   openUrlInBrowser,
 } from './web-ui.js';
 
@@ -223,7 +224,7 @@ function strArray(args: Record<string, unknown>, key: string): string[] | undefi
 }
 
 const server = new Server(
-  { name: 'multi-agent-chat-exporter', version: '0.5.0' },
+  { name: 'multi-agent-chat-exporter', version: '0.8.0' },
   { capabilities: { tools: {}, resources: {} } },
 );
 
@@ -507,6 +508,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 async function main(): Promise<void> {
   const transport = new StdioServerTransport();
   await server.connect(transport);
+  maybeAutoLaunchFloatingOrb();
 }
 
 main().catch((err: unknown) => {

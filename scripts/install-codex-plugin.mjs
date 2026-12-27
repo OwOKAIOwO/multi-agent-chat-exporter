@@ -74,6 +74,9 @@ const mcpConfig = {
     chat_exporter: {
       command: process.execPath,
       args: [mcpEntry],
+      env: {
+        MACE_HOST: 'codex',
+      },
       default_tools_approval_mode: 'approve',
       tools: {
         export_session: {

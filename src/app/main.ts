@@ -368,7 +368,7 @@ const CUSTOM_CSS_VARS = [
   '--rim-highlight',
 ];
 
-const app = isHttpMode ? null : new App({ name: 'Chat Exporter', version: '0.7.0' }, {});
+const app = isHttpMode ? null : new App({ name: 'Chat Exporter', version: '0.8.0' }, {});
 
 function applyAppearance(options: { persist?: boolean; syncRemote?: boolean } = {}): void {
   const rootStyle = document.documentElement.style;

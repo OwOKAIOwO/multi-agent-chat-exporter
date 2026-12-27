@@ -1,6 +1,6 @@
 {
   "name": "multi-agent-chat-exporter",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "离线只读导出本地编码助手聊天记录（Markdown / HTML / PDF / PNG 长截图），支持按整段、轮次或模型筛选，默认脱敏。",
   "license": "MIT",
   "skills": "./skills/",

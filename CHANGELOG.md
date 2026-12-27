@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.0
+
+- Replaced OS-boot auto-start with **Launch with Codex** (`bindCodex: true` by default): the Codex plugin sets `MACE_HOST=codex`, `src/mcp-server.ts` auto-launches the floating icon single-instance safe (`--codex-bound`), and the icon exits cleanly ~15s after Codex closes.
+- Fixed the floating icon disappearing after long standby/sleep on Windows by switching WPF to `RenderMode.SoftwareOnly`, adding Win32 `SetWindowPos(HWND_TOPMOST)` heartbeats, guarding `Clamp-WindowPosition` against collapsed sleep work areas, refreshing `NotifyIcon` on resume/unlock/display changes, and logging errors to `~/.mace/float.log`.
+- Preserved manually dragged `(x, y)` coordinates in **Follow Codex Window** mode on both Windows and macOS.
+- Added matching sleep/wake/screen-change recovery and single-instance check to `floating/macos/ChatExporterFloat.swift`.
+
 ## v0.7.0
 
 - Added Liquid Glass styling to the Web UI and floating desktop icons (native macOS `NSVisualEffectView` behind-window blur and Windows WPF translucent Fresnel rim/sheen).

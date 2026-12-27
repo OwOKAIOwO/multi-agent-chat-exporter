@@ -9,7 +9,7 @@ Export local coding agent chats offline to **Markdown, HTML, PDF, or long PNG sc
 [简体中文](./README.md) | English
 
 [![CI](https://github.com/OwOKAIOwO/multi-agent-chat-exporter/actions/workflows/ci.yml/badge.svg)](https://github.com/OwOKAIOwO/multi-agent-chat-exporter/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/version-v0.7.0-627fe0?style=flat-square)](./CHANGELOG.md)
+[![Release](https://img.shields.io/badge/version-v0.8.0-627fe0?style=flat-square)](./CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.15.0-3c873a?style=flat-square)](https://nodejs.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-5c657d?style=flat-square)](#quick-start)
 [![License: MIT](https://img.shields.io/badge/license-MIT-b08344?style=flat-square)](./LICENSE)
@@ -79,13 +79,13 @@ Codex Desktop does not expose a custom sidebar panel API, and `/statusline` only
 npm run install:float
 ```
 
-- **Windows**: A borderless WPF icon with a frosted translucent rim and a system tray icon. Shortcuts are added to your real Desktop (including OneDrive-redirected desktops) and Start Menu, launched through a hidden VBS wrapper with no console flash.
-- **macOS**: A native Swift AppKit app (`~/Applications/Chat Exporter.app`) using `NSVisualEffectView` behind-window blur plus an `NSStatusBar` menu bar item. If Xcode Command Line Tools are missing, it installs a simple fallback launcher and reminds you to run `xcode-select --install`. (Reviewed and statically checked, not yet compiled on a live Mac.)
+- **Windows**: A borderless WPF icon with a frosted translucent rim and a system tray icon. Shortcuts are added to your real Desktop (including OneDrive-redirected desktops) and Start Menu, launched through a hidden VBS wrapper with no console flash. Uses WPF `SoftwareOnly` rendering so the layered window does not lose its surface after sleep/standby, and re-asserts topmost + tray visibility after resume, unlock, and display changes.
+- **macOS**: A native Swift AppKit app (`~/Applications/Chat Exporter.app`) using `NSVisualEffectView` behind-window blur plus an `NSStatusBar` menu bar item, with wake/screen-change recovery. If Xcode Command Line Tools are missing, it installs a simple fallback launcher and reminds you to run `xcode-select --install`. (Reviewed and statically checked, not yet compiled on a live Mac.)
 
 Controls:
 - **Left-click**: Opens the export panel in a standalone Chromium window (`--app=` mode, no tabs or address bar).
-- **Drag**: Place it anywhere on screen or near the Codex window. Position is remembered.
-- **Right-click** (icon, tray, or menu bar): Switch between the **7 muted presets / custom color picker**, **Gradient / Solid**, **English / Chinese**, **Orb / Pill**, **Always float / Follow Codex window**, **default agent**, **launch at startup**, or **Quit** (also stops the local UI server it started). Settings persist in `~/.mace/launcher-prefs.json`.
+- **Drag**: Place it anywhere on screen or near the Codex window. Position is remembered (including in **Follow Codex Window** mode).
+- **Right-click** (icon, tray, or menu bar): Switch between the **7 muted presets / custom color picker**, **Gradient / Solid**, **English / Chinese**, **Orb / Pill**, **Always float / Follow Codex window**, **default agent**, **Launch with Codex** (starts automatically when the Codex plugin's MCP server loads and exits ~15s after Codex closes), or **Quit** (also stops the local UI server it started). Settings persist in `~/.mace/launcher-prefs.json`; unexpected errors log to `~/.mace/float.log`.
 
 ### 2. Antigravity plugin (MCP App)
 

@@ -1,7 +1,7 @@
 {
   "name": "multi-agent-chat-exporter",
   "displayName": "Multi-Agent Chat Exporter",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "logo": "assets/exporter.svg",
   "description": "Offline, read-only exporter for local coding agent chat histories (Markdown, HTML, PDF, PNG) with turn/model selection and default secret redaction.",
   "suggestedPrompts": [

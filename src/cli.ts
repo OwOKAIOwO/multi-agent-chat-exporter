@@ -9,7 +9,7 @@ import {
 import type { AgentId } from './types.js';
 import { openUrlInBrowser, readLauncherPrefs, startLocalUiServer } from './web-ui.js';
 
-const USAGE = `multi-agent-chat-exporter (mace) v0.7.0 — Offline read-only coding agent chat exporter
+const USAGE = `multi-agent-chat-exporter (mace) v0.8.0 — Offline read-only coding agent chat exporter
 
 Usage:
   mace ui [--port <n>] [--agent <id>] [--session <id>] [--theme <id>] [--fill <gradient|solid>] [--lang <zh|en>] [--app] [--ready-json] [--no-open]

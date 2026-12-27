@@ -9,7 +9,7 @@
 简体中文 | [English](./README.en.md)
 
 [![CI](https://github.com/OwOKAIOwO/multi-agent-chat-exporter/actions/workflows/ci.yml/badge.svg)](https://github.com/OwOKAIOwO/multi-agent-chat-exporter/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/version-v0.7.0-627fe0?style=flat-square)](./CHANGELOG.md)
+[![Release](https://img.shields.io/badge/version-v0.8.0-627fe0?style=flat-square)](./CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.15.0-3c873a?style=flat-square)](https://nodejs.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-5c657d?style=flat-square)](#快速开始)
 [![License: MIT](https://img.shields.io/badge/license-MIT-b08344?style=flat-square)](./LICENSE)
@@ -79,13 +79,13 @@ Codex 桌面版没有开放侧边栏插件按钮接口，`/statusline` 也只在
 npm run install:float
 ```
 
-- **Windows**：原生 WPF 悬浮图标 + 系统托盘图标，自动在真实桌面（含 OneDrive 重定向桌面）和开始菜单创建 **Chat Exporter 悬浮图标** 快捷方式，经隐藏 VBS 启动不弹黑框。液态玻璃效果采用半透明渐变 + Fresnel 高光边框 + 轻阴影。
-- **macOS**：原生 Swift AppKit 应用（`~/Applications/Chat Exporter.app`），用 `NSVisualEffectView` 做背后毛玻璃虚化，并在顶部菜单栏保留入口；未装 Xcode Command Line Tools 时会自动回退为一键启动器并提示运行 `xcode-select --install`。（macOS 分支已完成代码与静态检查，尚未在真机 Mac 上编译运行。）
+- **Windows**：原生 WPF 悬浮图标 + 系统托盘图标，自动在真实桌面（含 OneDrive 重定向桌面）和开始菜单创建 **Chat Exporter 悬浮图标** 快捷方式，经隐藏 VBS 启动不弹黑框。使用 `SoftwareOnly` 软件渲染避免待机/休眠/锁屏后丢失图层消失，并在唤醒、解锁、分辨率变化后自动恢复置顶和托盘图标。
+- **macOS**：原生 Swift AppKit 应用（`~/Applications/Chat Exporter.app`），用 `NSVisualEffectView` 做背后毛玻璃虚化，并在顶部菜单栏保留入口，同时监听唤醒和屏幕变化自动恢复显示；未装 Xcode Command Line Tools 时会自动回退为一键启动器并提示运行 `xcode-select --install`。（macOS 分支已完成代码与静态检查，尚未在真机 Mac 上编译运行。）
 
 操作方式：
 - **左键点一下**：在无标签栏、无地址栏的独立应用窗口（`--app=` 模式）打开导出界面。
-- **按住拖动**：自由摆到屏幕或 Codex 窗口边上，自动记住位置。
-- **右键图标或托盘/菜单栏**：实时切换 **7 套柔和预设 / 自定义颜色**、**纯色 / 渐变**、**中英文**、**圆形悬浮球 / 胶囊文字按钮**、**始终悬浮 / 跟随 Codex 窗口**、**默认助手**、**开机自动启动**，或**退出悬浮图标**（会顺带关掉它拉起的本地服务）。所有设置保存在 `~/.mace/launcher-prefs.json`。
+- **按住拖动**：自由摆到屏幕或 Codex 窗口边上，自动记住位置（**跟随 Codex 窗口**模式下也会保留你拖过的位置）。
+- **右键图标或托盘/菜单栏**：实时切换 **7 套柔和预设 / 自定义颜色**、**纯色 / 渐变**、**中英文**、**圆形悬浮球 / 胶囊文字按钮**、**始终悬浮 / 跟随 Codex 窗口**、**默认助手**、**跟随 Codex 自动启动**（装好 Codex 插件后打开 Codex 即自动拉起、关闭约 15 秒后自动退出），或**退出悬浮图标**（会顺带关掉它拉起的本地服务）。所有设置保存在 `~/.mace/launcher-prefs.json`，异常日志写入 `~/.mace/float.log`。
 
 ### 2. 在 Antigravity 里用（插件 / MCP App）
 

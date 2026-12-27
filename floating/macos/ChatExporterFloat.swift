@@ -63,6 +63,7 @@ struct LauncherPrefs: Codable {
     var shape: String
     var mode: String
     var agent: String
+    var bindCodex: Bool
     var x: Double?
     var y: Double?
 
@@ -75,11 +76,12 @@ struct LauncherPrefs: Codable {
         shape: "orb",
         mode: "always",
         agent: "codex",
+        bindCodex: true,
         x: nil,
         y: nil
     )
 
-    // Backward-compatible decoding for prefs written by v0.6.0.
+    // Backward-compatible decoding for prefs written by v0.6.0 / v0.7.0.
     init(
         theme: String,
         fillStyle: String,
@@ -89,6 +91,7 @@ struct LauncherPrefs: Codable {
         shape: String,
         mode: String,
         agent: String,
+        bindCodex: Bool,
         x: Double?,
         y: Double?
     ) {
@@ -100,6 +103,7 @@ struct LauncherPrefs: Codable {
         self.shape = shape
         self.mode = mode
         self.agent = agent
+        self.bindCodex = bindCodex
         self.x = x
         self.y = y
     }
@@ -114,6 +118,7 @@ struct LauncherPrefs: Codable {
         shape = try c.decodeIfPresent(String.self, forKey: .shape) ?? "orb"
         mode = try c.decodeIfPresent(String.self, forKey: .mode) ?? "always"
         agent = try c.decodeIfPresent(String.self, forKey: .agent) ?? "codex"
+        bindCodex = try c.decodeIfPresent(Bool.self, forKey: .bindCodex) ?? true
         x = try c.decodeIfPresent(Double.self, forKey: .x)
         y = try c.decodeIfPresent(Double.self, forKey: .y)
     }
@@ -342,6 +347,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pollTimer: Timer?
     private var lastPrefsMtime: Date?
     private var activeColorSlot: Int = 1
+    private var codexBound: Bool = CommandLine.arguments.contains("--codex-bound")
+    private var codexAbsentTicks: Int = 0
+    private var tickCount: Int = 0
 
     private let maceDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".mace")
     private var configUrl: URL { maceDir.appendingPathComponent("launcher-config.json") }
@@ -356,6 +364,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let bid = Bundle.main.bundleIdentifier,
+           NSRunningApplication.runningApplications(withBundleIdentifier: bid).count > 1 {
+            NSApp.terminate(nil)
+            return
+        }
         NSApp.setActivationPolicy(.accessory)
         loadConfig()
         loadPrefs()
@@ -401,6 +414,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.orderFrontRegardless()
         }
 
+        let wsNc = NSWorkspace.shared.notificationCenter
+        wsNc.addObserver(self, selector: #selector(recoverVisibility), name: NSWorkspace.didWakeNotification, object: nil)
+        wsNc.addObserver(self, selector: #selector(recoverVisibility), name: NSWorkspace.screensDidWakeNotification, object: nil)
+        wsNc.addObserver(self, selector: #selector(recoverVisibility), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(recoverVisibility), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
             self?.tick()
         }
@@ -408,7 +427,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         pollTimer?.invalidate()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
         stopUiServer()
+    }
+
+    @objc private func recoverVisibility() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self = self else { return }
+            self.clampPanelToScreen()
+            self.panel.level = .floating
+            if self.prefs.mode == "codex" {
+                self.syncCodexWindowPosition()
+            } else {
+                self.panel.orderFrontRegardless()
+            }
+            self.orbView.needsDisplay = true
+        }
     }
 
     private func loadConfig() {
@@ -466,6 +501,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func tick() {
+        tickCount += 1
         if let attrs = try? FileManager.default.attributesOfItem(atPath: prefsUrl.path),
            let mtime = attrs[.modificationDate] as? Date,
            mtime != lastPrefsMtime {
@@ -474,12 +510,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if prev.theme != prefs.theme || prev.fillStyle != prefs.fillStyle ||
                 prev.customColor != prefs.customColor || prev.customColor2 != prefs.customColor2 ||
                 prev.lang != prefs.lang || prev.shape != prefs.shape ||
-                prev.mode != prefs.mode || prev.agent != prefs.agent {
+                prev.mode != prefs.mode || prev.agent != prefs.agent ||
+                prev.bindCodex != prefs.bindCodex {
                 applyVisualState()
             }
         }
         if prefs.mode == "codex" {
             syncCodexWindowPosition()
+        } else if tickCount % 10 == 0 {
+            panel.level = .floating
+            panel.orderFrontRegardless()
+        }
+        if codexBound && prefs.bindCodex && tickCount % 2 == 0 {
+            if isCodexRunning() {
+                codexAbsentTicks = 0
+            } else {
+                codexAbsentTicks += 1
+                if codexAbsentTicks >= 12 {
+                    NSApp.terminate(nil)
+                }
+            }
+        }
+    }
+
+    private func isCodexRunning() -> Bool {
+        NSWorkspace.shared.runningApplications.contains {
+            let name = ($0.localizedName ?? "").lowercased()
+            let bid = ($0.bundleIdentifier ?? "").lowercased()
+            return name.contains("codex") || bid.contains("codex")
         }
     }
 
@@ -507,9 +565,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   let w = bounds["Width"] as? CGFloat,
                   let h = bounds["Height"] as? CGFloat,
                   w >= 300, h >= 200 else { continue }
-            let cocoaY = primaryHeight - y - h + h * 0.35
-            panel.setFrameOrigin(NSPoint(x: x + w - panel.frame.width - 18, y: cocoaY))
+            if let savedX = prefs.x, let savedY = prefs.y {
+                panel.setFrameOrigin(NSPoint(x: savedX, y: savedY))
+            } else {
+                let cocoaY = primaryHeight - y - h + h * 0.35
+                panel.setFrameOrigin(NSPoint(x: x + w - panel.frame.width - 18, y: cocoaY))
+            }
             clampPanelToScreen()
+            panel.level = .floating
             panel.orderFrontRegardless()
             return
         }
@@ -692,26 +755,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.menu = buildMenu()
     }
 
-    @objc private func toggleLaunchAtLogin() {
+    @objc private func toggleBindCodex() {
+        prefs.bindCodex.toggle()
+        savePrefs()
         let fm = FileManager.default
         if fm.fileExists(atPath: launchAgentUrl.path) {
             try? fm.removeItem(at: launchAgentUrl)
-        } else {
-            let execPath = Bundle.main.executablePath ?? CommandLine.arguments[0]
-            let plist = """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-            <plist version="1.0">
-            <dict>
-              <key>Label</key><string>com.mace.chat-exporter-float</string>
-              <key>ProgramArguments</key>
-              <array><string>\(execPath)</string></array>
-              <key>RunAtLoad</key><true/>
-            </dict>
-            </plist>
-            """
-            try? fm.createDirectory(at: launchAgentUrl.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? plist.write(to: launchAgentUrl, atomically: true, encoding: .utf8)
         }
         statusItem.menu = buildMenu()
     }
@@ -812,10 +861,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         langItem.submenu = langSub
         menu.addItem(langItem)
 
-        let loginItem = NSMenuItem(title: tr("开机自动启动", "Launch at Login"), action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
-        loginItem.target = self
-        loginItem.state = FileManager.default.fileExists(atPath: launchAgentUrl.path) ? .on : .off
-        menu.addItem(loginItem)
+        let bindItem = NSMenuItem(title: tr("跟随 Codex 自动启动", "Launch with Codex"), action: #selector(toggleBindCodex), keyEquivalent: "")
+        bindItem.target = self
+        bindItem.state = prefs.bindCodex ? .on : .off
+        menu.addItem(bindItem)
 
         menu.addItem(.separator())
         let quitItem = NSMenuItem(title: tr("退出悬浮图标", "Quit"), action: #selector(quitApp), keyEquivalent: "q")

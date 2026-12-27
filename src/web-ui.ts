@@ -39,6 +39,7 @@ export interface LauncherPrefs {
   shape: ShapeId;
   mode: ModeId;
   agent: PrefAgentId;
+  bindCodex: boolean;
   x?: number;
   y?: number;
 }
@@ -52,6 +53,7 @@ const DEFAULT_PREFS: LauncherPrefs = {
   shape: 'orb',
   mode: 'always',
   agent: 'codex',
+  bindCodex: true,
 };
 
 const THEME_SET = new Set<string>(THEME_IDS);
@@ -118,6 +120,7 @@ export function readLauncherPrefs(): LauncherPrefs {
     if (typeof raw.agent === 'string' && PREF_AGENT_SET.has(raw.agent)) {
       out.agent = raw.agent as PrefAgentId;
     }
+    if (typeof raw.bindCodex === 'boolean') out.bindCodex = raw.bindCodex;
     if (typeof raw.x === 'number' && Number.isFinite(raw.x)) out.x = Math.round(raw.x);
     if (typeof raw.y === 'number' && Number.isFinite(raw.y)) out.y = Math.round(raw.y);
     return out;
@@ -175,6 +178,12 @@ export function writeLauncherPrefs(patch: Record<string, unknown>): LauncherPref
       throw new BadRequestError(`Invalid agent. Expected one of: ${PREF_AGENTS.join(', ')}.`);
     }
     next.agent = patch.agent as PrefAgentId;
+  }
+  if ('bindCodex' in patch && patch.bindCodex !== undefined) {
+    if (typeof patch.bindCodex !== 'boolean') {
+      throw new BadRequestError('Invalid bindCodex; expected a boolean.');
+    }
+    next.bindCodex = patch.bindCodex;
   }
   if ('x' in patch && patch.x !== undefined) {
     if (typeof patch.x !== 'number' || !Number.isFinite(patch.x)) {
@@ -654,6 +663,44 @@ export async function openUrlInBrowser(
     const child = spawn(opener, [url], { detached: true, stdio: 'ignore' });
     child.unref();
     return true;
+  } catch {
+    return false;
+  }
+}
+
+export function maybeAutoLaunchFloatingOrb(): boolean {
+  try {
+    if (process.env.MACE_HOST !== 'codex') return false;
+    if (process.env.CI === '1' || process.env.CI === 'true') return false;
+    if (process.env.MACE_NO_AUTO_FLOAT === '1') return false;
+    if (!readLauncherPrefs().bindCodex) return false;
+
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    if (process.platform === 'win32') {
+      const vbsPath = path.join(repoRoot, 'floating', 'windows', 'launch-hidden.vbs');
+      const ps1Path = path.join(repoRoot, 'floating', 'windows', 'chat-exporter-float.ps1');
+      if (!fs.existsSync(vbsPath) || !fs.existsSync(ps1Path)) return false;
+      const wscriptPath = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
+      const child = spawn(wscriptPath, [vbsPath, ps1Path, '--codex-bound'], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      child.unref();
+      return true;
+    }
+
+    if (process.platform === 'darwin') {
+      const appDir = path.join(os.homedir(), 'Applications', 'Chat Exporter.app');
+      if (!fs.existsSync(appDir)) return false;
+      const child = spawn('open', ['-g', '-a', appDir, '--args', '--codex-bound'], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+      return true;
+    }
+    return false;
   } catch {
     return false;
   }

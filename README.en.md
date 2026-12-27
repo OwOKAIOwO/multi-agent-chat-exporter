@@ -64,12 +64,42 @@ Other agents will be calibrated once real sample logs are available (DSH is targ
 
 Requires **Node.js >= 22.15.0** (uses built-in `zlib.zstdDecompressSync` for DSH `.zstd` logs and `node:sqlite` for Antigravity `conversation_summaries.db`).
 
+### One-line install (clones to `~/multi-agent-chat-exporter`)
+
+Review the script first if you prefer, and set `MACE_INSTALL_DIR` to override the target directory:
+
+```bash
+# macOS / Linux (installs the floating icon and Codex plugin if detected)
+curl -fsSL https://raw.githubusercontent.com/OwOKAIOwO/multi-agent-chat-exporter/main/install.sh | bash
+```
+
+```powershell
+# Windows PowerShell (installs the floating icon and Codex plugin if detected)
+irm https://raw.githubusercontent.com/OwOKAIOwO/multi-agent-chat-exporter/main/install.ps1 | iex
+```
+
+Manual setup:
+
 ```bash
 git clone https://github.com/OwOKAIOwO/multi-agent-chat-exporter.git
 cd multi-agent-chat-exporter
 npm install
 npm run build
 ```
+
+<details>
+<summary>Plugin manifests and installer script paths</summary>
+
+| Path | Purpose |
+| :--- | :--- |
+| `plugin.json` / `mcp_config.json` / `skills/export-chat/SKILL.md` | Antigravity plugin manifest, MCP config, and skill |
+| `codex-plugin/.codex-plugin/plugin.json` / `codex-plugin/.mcp.json` | Codex plugin manifest and MCP config (`MACE_HOST=codex`) |
+| `.agents/plugins/marketplace.json` | Local Codex marketplace entry |
+| `scripts/install-codex-plugin.mjs` | Stages the Codex plugin under `~/.codex/local-marketplaces/` and registers it |
+| `scripts/install-floating.mjs` | Creates Windows shortcuts / compiles macOS `Chat Exporter.app` |
+| `install.sh` / `install.ps1` | Cross-platform bootstrap installers |
+
+</details>
 
 ### 1. Floating desktop icon (Windows and macOS, no typing)
 

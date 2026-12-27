@@ -64,12 +64,42 @@
 
 环境要求：**Node.js >= 22.15.0**（读取 DSH `.zstd` 压缩日志和 Antigravity `conversation_summaries.db` 需要内置的 `zlib.zstdDecompressSync` 和 `node:sqlite`）。
 
+### 一行安装（自动拉取到 `~/multi-agent-chat-exporter`）
+
+建议先打开脚本内容确认后再执行，也可通过 `MACE_INSTALL_DIR` 自定义目录：
+
+```bash
+# macOS / Linux（默认安装悬浮图标 + 检测到的 Codex 插件）
+curl -fsSL https://raw.githubusercontent.com/OwOKAIOwO/multi-agent-chat-exporter/main/install.sh | bash
+```
+
+```powershell
+# Windows PowerShell（默认安装悬浮图标 + 检测到的 Codex 插件）
+irm https://raw.githubusercontent.com/OwOKAIOwO/multi-agent-chat-exporter/main/install.ps1 | iex
+```
+
+手动安装：
+
 ```powershell
 git clone https://github.com/OwOKAIOwO/multi-agent-chat-exporter.git
 cd multi-agent-chat-exporter
 npm install
 npm run build
 ```
+
+<details>
+<summary>关键插件清单与安装脚本路径（供开发者或其他 AI 助手直接定位）</summary>
+
+| 路径 | 用途 |
+| :--- | :--- |
+| `plugin.json` / `mcp_config.json` / `skills/export-chat/SKILL.md` | Antigravity 插件清单、MCP 配置与 Skill |
+| `codex-plugin/.codex-plugin/plugin.json` / `codex-plugin/.mcp.json` | Codex 插件清单与 MCP 配置（含 `MACE_HOST=codex`） |
+| `.agents/plugins/marketplace.json` | Codex 本地 marketplace 入口 |
+| `scripts/install-codex-plugin.mjs` | 将 Codex 插件暂存到 `~/.codex/local-marketplaces/` 并注册 |
+| `scripts/install-floating.mjs` | 生成 Windows 快捷方式 / 编译 macOS `Chat Exporter.app` |
+| `install.sh` / `install.ps1` | 跨平台一行引导安装脚本 |
+
+</details>
 
 ### 1. 一键悬浮图标（Windows + macOS，免输入）
 

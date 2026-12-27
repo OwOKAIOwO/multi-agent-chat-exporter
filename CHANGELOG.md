@@ -1,0 +1,38 @@
+# Changelog
+
+## v0.7.0
+
+- Added Liquid Glass styling to the Web UI and floating desktop icons (native macOS `NSVisualEffectView` behind-window blur and Windows WPF translucent Fresnel rim/sheen).
+- Added the soft **Gemini Mist** default palette and lowered saturation across the other 6 presets.
+- Added a Gradient / Solid toggle and custom color pickers (HTML color inputs, Windows `ColorDialog`, macOS `NSColorPanel`).
+- Added Chinese / English UI switching across the export panel, floating icon menus, and system tray/menu bar.
+- Added `README.en.md` linked from `README.md`.
+
+## v0.6.0
+
+- Added one-click native floating desktop icons for Windows (WPF + tray + hidden VBS launcher) and macOS (Swift `NSPanel` + `NSStatusBar` `.app`), plus `scripts/install-floating.mjs`.
+- Added `/api/prefs` persistence (`~/.mace/launcher-prefs.json`), standalone Chromium `--app=` window launching, and `--ready-json` startup handshake.
+- Resolved OneDrive-redirected Windows Desktop paths dynamically when creating shortcuts and default export folders.
+
+## v0.5.0
+
+- Added the local `127.0.0.1` Web UI (`src/web-ui.ts` and `mace ui`) with CSRF token, `Host`/`Origin` checks, and strict CSP.
+- Added the portable `codex-plugin/` bundle, `.agents/plugins/marketplace.json`, `scripts/install-codex-plugin.mjs`, MCP tool annotations, and Codex CLI `/statusline` entrypoint.
+- Verified against Codex `0.180.0-alpha.5.1` (fixed `\\?\` path deduplication and internal `world_state`/`token_usage_record`/injected preamble filtering).
+
+## v0.4.0
+
+- Added the interactive **Chat Exporter** MCP App UI (`src/app/main.ts`, bundled into single-file `dist/app.html`) for Antigravity sidebar and side pane entrypoints.
+
+## v0.3.0
+
+- Added the stdio MCP server (`open_exporter`, `list_sessions`, `list_turns`, `export_session`, `probe_agents`), Antigravity plugin files, and `skills/export-chat/SKILL.md`.
+- Added opt-in `--embed-media` image inlining (`<= 10 MB`) with explicit warnings for non-image, missing, or oversized attachments.
+
+## v0.2.0
+
+- Added offline XSS-safe HTML export, Playwright/Pandoc PDF export, boundary-aware PNG auto-slicing (`12,000px` max height), deep idempotent secret redaction, and time/query/workspace/role/model filters.
+
+## v0.1.0
+
+- Initial CLI (`list-sessions`, `list-turns`, `export`, `probe`), unified intermediate session model, Markdown export, and Tier 1 parsers for Antigravity, Codex, Claude Code, and DSH.

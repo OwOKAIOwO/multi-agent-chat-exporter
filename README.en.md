@@ -1,10 +1,52 @@
-[简体中文](./README.md) | English
+<div align="center">
+
+<img src="./assets/exporter.svg" width="64" height="64" alt="multi-agent-chat-exporter logo">
 
 # multi-agent-chat-exporter
 
-Export your local coding agent chat history to Markdown, HTML, PDF, or long PNG screenshots.
+Export local coding agent chats offline to **Markdown, HTML, PDF, or long PNG screenshots**
 
-Everything runs offline and reads source files in read-only mode. Your original logs are never modified, and nothing is uploaded. You can use it from the command line, through an Antigravity or Codex plugin, or with a floating desktop button.
+[简体中文](./README.md) | English
+
+[![CI](https://github.com/OwOKAIOwO/multi-agent-chat-exporter/actions/workflows/ci.yml/badge.svg)](https://github.com/OwOKAIOwO/multi-agent-chat-exporter/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/version-v0.7.0-627fe0?style=flat-square)](./CHANGELOG.md)
+[![Node](https://img.shields.io/badge/node-%3E%3D22.15.0-3c873a?style=flat-square)](https://nodejs.org/)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-5c657d?style=flat-square)](#quick-start)
+[![License: MIT](https://img.shields.io/badge/license-MIT-b08344?style=flat-square)](./LICENSE)
+
+[Features](#what-it-does) · [Screenshots](#screenshots) · [Support](#supported-agents) · [Quick start](#quick-start) · [Architecture](#architecture) · [Limits](#known-limits) · [Privacy](#privacy-and-disclaimer)
+
+</div>
+
+<p align="center">
+  <img src="./docs/images/ui-gemini-en.png" width="900" alt="Chat Exporter English UI in the Gemini Mist Liquid Glass theme">
+</p>
+
+## What it does
+
+- **Local and read-only**: Reads session logs directly from disk without changing them. No telemetry or uploads, and Playwright aborts outbound network requests when rendering PDF or PNG files.
+- **Flexible scope**: Export a full thread, pick specific turns (`1`, `2-4,last`), or filter by model while keeping the user prompt that triggered each reply.
+- **Four output formats**: Markdown by default, offline-safe HTML, PDF (Playwright with your installed Chrome/Edge/Chromium, or Pandoc), and long PNGs sliced at message boundaries.
+- **Redaction on by default**: Masks common API keys, tokens, JWTs, PEM keys, and `KEY=value` secrets in titles and exports. Add custom rules with `--redact-pattern` or disable with `--no-redact`.
+- **Multiple entry points**: One-click floating icon for Windows and macOS, Antigravity and Codex plugins, or a standalone CLI.
+
+## Screenshots
+
+### Floating Liquid Glass icon and color presets
+
+Seven muted presets (defaulting to **Gemini Mist**), a Solid / Gradient toggle, and custom color pickers (HTML color inputs in the export panel, native Windows `ColorDialog`, and macOS `NSColorPanel`):
+
+<p align="center">
+  <img src="./docs/images/themes-and-orb.png" width="900" alt="Liquid Glass floating orb shapes and theme presets">
+</p>
+
+### Exported offline HTML
+
+Reasoning and tool cards start collapsed. Tables, code blocks, model pills, and redaction notices stay self-contained with zero external fonts or CDNs:
+
+<p align="center">
+  <img src="./docs/images/exported-html-preview.png" width="880" alt="Exported offline HTML preview using synthetic sample data">
+</p>
 
 ## Supported agents
 
@@ -16,114 +58,88 @@ Everything runs offline and reads source files in read-only mode. Your original 
 | DSH (DeepSeek Harness) | Basic parser | Verified decompression of a local Zstd `v4` seed log; multi-turn live sessions still pending |
 | Cline / OpenCode / Kilo Code / Cursor Agent | Planned | Will be added later as experimental parsers |
 
-Other agents will be checked once real sample logs are available (DSH calibration is targeted by December 30). If you have one installed, run `mace probe` to inspect field structure without printing any chat text.
+Other agents will be calibrated once real sample logs are available (DSH is targeted by December 30). Run `mace probe` on a machine with the agent installed to check field structure without printing message content.
 
-## Floating desktop icon (Windows and macOS, no typing)
-
-Codex Desktop does not support custom sidebar panels, and `/statusline` only works in the Codex CLI. To export with a single click, install the floating icon:
-
-```powershell
-cd <path-to-repo>/multi-agent-chat-exporter
-npm install
-npm run install:float
-```
-
-- **Windows**: A borderless WPF floating icon with a frosted translucent rim, plus a system tray icon. The installer adds **Chat Exporter 悬浮图标** shortcuts to your real Desktop (including OneDrive-redirected desktops) and Start Menu, launched through a hidden VBS wrapper so no console window flashes.
-- **macOS**: A native Swift AppKit app (`~/Applications/Chat Exporter.app`) using `NSVisualEffectView` for behind-window Liquid Glass blur and a menu bar icon in `NSStatusBar`. If Xcode Command Line Tools are missing, it installs a simple app launcher and prints a hint to run `xcode-select --install`. (The macOS Swift code has been reviewed and checked statically, not yet compiled on a Mac.)
-
-How the floating icon works:
-- **Left-click**: Opens the export panel in a standalone Chromium app window (`--app=` mode, no tabs or address bar). Closing the window leaves the icon ready for the next click.
-- **Drag**: Move it anywhere on screen or near the Codex window. Position is saved automatically.
-- **Right-click** (on the icon or tray/menu bar): Options sync live with the export window and are saved in `~/.mace/launcher-prefs.json`:
-  - **7 muted presets + custom color picker**: Gemini Mist (default), Quiet Slate, Soft Ivory, Mist Aurora, Dusty Sakura, Warm Sand, Soft Terminal, or Custom (using the native Windows ColorDialog / macOS NSColorPanel, or HTML color inputs in the export window)
-  - **Fill style**: Gradient or Solid
-  - **Shape**: Circular orb or pill button with text (`Export` / `导出`)
-  - **Display mode**: Always float or follow the Codex window
-  - **Default agent**: Codex, Antigravity, or All agents
-  - **Language**: English or Simplified Chinese (`中文` / `EN`)
-  - **Launch at startup** and **Quit** (stops the background local UI server it spawned)
-
-## Use inside Antigravity
-
-The repo includes an Antigravity plugin manifest (`plugin.json`), `mcp_config.json`, and a skill (`skills/export-chat/SKILL.md`).
-
-1. Build locally:
-
-```powershell
-cd <path-to-repo>/multi-agent-chat-exporter
-npm install
-npm run build
-```
-
-2. Copy `plugin.json`, `mcp_config.json`, `README.md`, `README.en.md`, `assets/exporter.svg`, and `skills/export-chat/SKILL.md` into `~/.gemini/config/plugins/multi-agent-chat-exporter/` (on Windows: `%USERPROFILE%\.gemini\config\plugins\multi-agent-chat-exporter\`). Point `mcp_config.json` at your `node` binary and the built `dist/mcp-server.js`.
-
-3. If you prefer a standalone MCP entry instead of a plugin, add `dist/mcp-server.js` to `~/.gemini/config/mcp_config.json`. See [docs/antigravity-integration.md](./docs/antigravity-integration.md).
-
-Once installed, open **Chat Exporter** from the Antigravity left sidebar or the right pane `+` menu, or ask in chat:
-- "List my recent Antigravity chats and the models used"
-- "Show the turns in `<session-id>` and export turn 1 as PNG"
-- "Export replies from `gemini-4-neon-high` in `<session-id>` to `exports/neon.md`"
-
-Exposed MCP tools: `open_exporter`, `list_sessions`, `list_turns`, `export_session`, `probe_agents`, and `chat_exporter_statusline` (for Codex CLI). Redaction is on by default, and unreadable or partial data is surfaced in `warnings`.
-
-## Use inside Codex (plugin + CLI statusline)
-
-The repo also includes a portable `codex-plugin/` bundle with no personal paths:
-
-```powershell
-cd <path-to-repo>/multi-agent-chat-exporter
-npm install
-npm run install:codex
-```
-
-This builds the project, stages a local marketplace under `~/.codex/local-marketplaces/multi-agent-chat-exporter` with your local `node` and `dist/mcp-server.js` paths, and installs `multi-agent-chat-exporter@local-chat-exporter` (removing any legacy standalone `multi_agent_chat_exporter` entry). Restart Codex Desktop or CLI afterward:
-
-- **`@Chat Exporter` menu**: Read-only tools run without approval prompts; `export_session` still asks before writing files.
-- **`/statusline` footer link (Codex CLI only)**: Run `/statusline` in the CLI and choose **Chat Exporter** to show a clickable **Export Chat** link that opens the local Web UI pre-selected to the active thread.
-- **Standalone Web UI**: Run `npm run ui` (or `node dist/cli.js ui --agent codex --theme gemini --lang en --app`).
-
-## CLI usage
+## Quick start
 
 Requires **Node.js >= 22.15.0** (uses built-in `zlib.zstdDecompressSync` for DSH `.zstd` logs and `node:sqlite` for Antigravity `conversation_summaries.db`).
 
-PDF and PNG exports reuse an installed Chrome, Edge, or Chromium binary so you do not have to download another browser. Set `MACE_BROWSER_PATH` if detection misses yours.
-
-```powershell
+```bash
+git clone https://github.com/OwOKAIOwO/multi-agent-chat-exporter.git
+cd multi-agent-chat-exporter
 npm install
 npm run build
+```
 
-# Open the local Web UI (127.0.0.1 only, random CSRF token, offline)
+### 1. Floating desktop icon (Windows and macOS, no typing)
+
+Codex Desktop does not expose a custom sidebar panel API, and `/statusline` only works in the Codex CLI. Install the floating icon for one-click exports:
+
+```powershell
+npm run install:float
+```
+
+- **Windows**: A borderless WPF icon with a frosted translucent rim and a system tray icon. Shortcuts are added to your real Desktop (including OneDrive-redirected desktops) and Start Menu, launched through a hidden VBS wrapper with no console flash.
+- **macOS**: A native Swift AppKit app (`~/Applications/Chat Exporter.app`) using `NSVisualEffectView` behind-window blur plus an `NSStatusBar` menu bar item. If Xcode Command Line Tools are missing, it installs a simple fallback launcher and reminds you to run `xcode-select --install`. (Reviewed and statically checked, not yet compiled on a live Mac.)
+
+Controls:
+- **Left-click**: Opens the export panel in a standalone Chromium window (`--app=` mode, no tabs or address bar).
+- **Drag**: Place it anywhere on screen or near the Codex window. Position is remembered.
+- **Right-click** (icon, tray, or menu bar): Switch between the **7 muted presets / custom color picker**, **Gradient / Solid**, **English / Chinese**, **Orb / Pill**, **Always float / Follow Codex window**, **default agent**, **launch at startup**, or **Quit** (also stops the local UI server it started). Settings persist in `~/.mace/launcher-prefs.json`.
+
+### 2. Antigravity plugin (MCP App)
+
+Copy `plugin.json`, `mcp_config.json`, `README.md`, `README.en.md`, `assets/exporter.svg`, and `skills/export-chat/SKILL.md` into `~/.gemini/config/plugins/multi-agent-chat-exporter/` (on Windows: `%USERPROFILE%\.gemini\config\plugins\multi-agent-chat-exporter\`), pointing `mcp_config.json` at your `node` binary and `dist/mcp-server.js`. Standalone MCP setup lives in [docs/antigravity-integration.md](./docs/antigravity-integration.md).
+
+After loading, open **Chat Exporter** from the Antigravity sidebar or right pane `+` menu, or call `open_exporter`, `list_sessions`, `list_turns`, `export_session`, `probe_agents`, and `chat_exporter_statusline` (Codex CLI) from chat.
+
+### 3. Codex plugin and CLI statusline
+
+The repo includes a portable `codex-plugin/` bundle with no personal paths:
+
+```powershell
+npm run install:codex
+```
+
+This stages a local marketplace under `~/.codex/local-marketplaces/multi-agent-chat-exporter`, installs `multi-agent-chat-exporter@local-chat-exporter`, and removes any legacy standalone `multi_agent_chat_exporter` entry. Restart Codex afterward:
+- **`@Chat Exporter` menu**: Read-only tools run without approval prompts; `export_session` still asks before writing files.
+- **`/statusline` footer link (Codex CLI only)**: Pick **Chat Exporter** in `/statusline` for a clickable **Export Chat** link targeting the active thread.
+
+### 4. CLI
+
+```powershell
+# Launch the local Web UI (127.0.0.1 only, random CSRF token)
 npm run ui
 node dist/cli.js ui --agent codex --theme gemini --fill gradient --lang en --app
 
-# List sessions (--agent / --model / --since / --until / --query / --workspace / --limit / --json)
+# List sessions or inspect turns
 node dist/cli.js list-sessions --agent antigravity
-node dist/cli.js list-sessions --agent antigravity --model neon
-
-# List turns with numbers, timestamps, models, and short previews
 node dist/cli.js list-turns --agent antigravity --session <session-id>
 
-# Export a full session
+# Export a full session, turn slice, or model filter
+node dist/cli.js export --agent antigravity --session <session-id> --format pdf --output .\exports\full.pdf
+node dist/cli.js export --agent antigravity --session <session-id> --turn 2-4,last --format html --output .\exports\slice.html
+node dist/cli.js export --agent antigravity --session <session-id> --model neon --format md --output .\exports\neon.md
+
+# Print directories and field structure only (no message content)
+node dist/cli.js probe
+```
+
+<details>
+<summary>More CLI flags and environment overrides</summary>
+
+```powershell
+# All 4 formats
 node dist/cli.js export --agent antigravity --session <session-id> --format md   --output .\exports\full.md
 node dist/cli.js export --agent antigravity --session <session-id> --format html --output .\exports\full.html
 node dist/cli.js export --agent antigravity --session <session-id> --format pdf  --output .\exports\full.pdf
 node dist/cli.js export --agent antigravity --session <session-id> --format png  --output .\exports\full.png
 
-# Export selected turns or models
-node dist/cli.js export --agent antigravity --session <session-id> --turn 1 --format png --output .\exports\t1.png
-node dist/cli.js export --agent antigravity --session <session-id> --turn 2-4,last --format html --output .\exports\slice.html
-node dist/cli.js export --agent antigravity --session <session-id> --model neon --format md --output .\exports\neon.md
-
-# Common options: expand reasoning/tools, embed local images, use pandoc PDF, turn off redaction
+# Expand reasoning/tools, embed local images, use Pandoc PDF, or turn off redaction
 node dist/cli.js export --agent antigravity --session <session-id> --format html --expand-reasoning --expand-tools --embed-media --output .\exports\full-expanded.html
 node dist/cli.js export --agent antigravity --session <session-id> --format pdf --pdf-engine pandoc --output .\exports\full-pandoc.pdf
 node dist/cli.js export --agent antigravity --session <session-id> --format md --no-redact --output .\exports\raw.md
-
-# Inspect directories and event keys only (no message content)
-node dist/cli.js probe
 ```
-
-Environment overrides:
 
 | Variable | Default |
 | :--- | :--- |
@@ -133,37 +149,66 @@ Environment overrides:
 | `DSH_HOME` | `~/.dsh` |
 | `MACE_BROWSER_PATH` | Auto-detected Chrome / Edge / Chromium |
 
-## Known limits
+</details>
 
-- **Some older Antigravity transcripts omit earlier steps**: A few `transcript_full.jsonl` files start after `step_index: 0` because earlier steps live only as binary protobuf records in `conversations/*.db`. The exporter keeps the readable JSONL and emits a warning rather than reverse-engineering protobuf internals.
-- **Session folders without transcripts**: `probe` lists `brain/` subdirectories missing `transcript_full.jsonl` / `transcript.jsonl` along with the count of `conversations/*.db` files.
-- **Attachments**: Without `--embed-media`, exports show only the filename (not your full disk path). With `--embed-media`, only local `png`, `jpg`, `webp`, and `gif` files up to 10 MB are inlined; non-images (`.pdf`, `.docx`, `.xlsx`), missing files, and oversized images are called out in `warnings`.
-- **Tall screenshots split into parts**: PNG exports taller than 12,000 px are sliced along message card boundaries into `*-part1.png`, `*-part2.png`, and so on so text is not cut in half.
-- **PDF engines**: Playwright + your local Chrome/Edge/Chromium is the default and matches the HTML layout. `--pdf-engine pandoc` requires `pandoc` and a PDF backend (such as xelatex, weasyprint, or wkhtmltopdf).
-- **Math**: `$...$`, `$$...$$`, `\(...\)`, and `\[...\]` are protected from Markdown formatting mangling and shown verbatim in monospace. KaTeX is not bundled.
-- **Redaction covers text patterns only**: Built-in regex rules mask common API keys, tokens, JWTs, PEM keys, and `KEY=value` secrets. They do not detect unlabeled private passwords or text inside embedded image pixels.
+## Architecture
 
-## Tests
+```mermaid
+flowchart LR
+    subgraph Sources["Read-only local logs"]
+        AGY["Antigravity (JSONL + SQLite)"]
+        CDX["Codex (JSONL + state_*.sqlite)"]
+        CC["Claude Code (JSONL)"]
+        DSH["DSH (Zstd v4)"]
+    end
 
-```powershell
-npm test
+    subgraph Core["Shared core"]
+        Parsers["AgentParser adapters"]
+        Model["UnifiedSession + filter + redaction"]
+    end
+
+    subgraph Outputs["Exporters"]
+        MD["Markdown"]
+        HTML["Offline HTML"]
+        PDF["PDF (Playwright / Pandoc)"]
+        PNG["Sliced long PNG"]
+    end
+
+    subgraph Entry["Entry points"]
+        CLI["CLI (mace)"]
+        MCP["MCP Server & App"]
+        Float["Floating icon (WPF / Swift)"]
+    end
+
+    AGY & CDX & CC & DSH --> Parsers --> Model --> MD & HTML & PDF & PNG
+    CLI & MCP & Float --> Model
 ```
 
-## Adding a new agent parser
+## Known limits
 
-Core exporters only depend on `UnifiedSession` in `src/types.ts`. To add another agent:
+- **Older Antigravity sessions may lack early steps**: Some `transcript_full.jsonl` files start after `step_index: 0` because earlier steps live only as binary protobuf records in `conversations/*.db`. The exporter keeps readable JSONL and warns instead of decoding protobuf internals.
+- **Session folders without logs**: `probe` lists `brain/` subdirectories missing transcript files along with the count of `conversations/*.db` files.
+- **Attachments**: Without `--embed-media`, exports show only filenames. With `--embed-media`, only local `png`, `jpg`, `webp`, and `gif` files up to 10 MB are inlined; non-images, missing paths, and oversized images appear in `warnings`.
+- **Tall screenshots split into parts**: PNGs taller than 12,000 px slice at message card boundaries (`*-part1.png`, `*-part2.png`, ...).
+- **PDF engines**: Playwright + local Chrome/Edge/Chromium is the default. `--pdf-engine pandoc` requires `pandoc` and a PDF backend (xelatex, weasyprint, or wkhtmltopdf).
+- **Math**: `$...$`, `$$...$$`, `\(...\)`, and `\[...\]` are protected from Markdown mangling and shown in monospace without bundling KaTeX.
+- **Redaction covers text patterns only**: Built-in regexes catch common credentials, not unlabeled private passwords or text inside embedded image pixels.
 
-1. Create a parser in `src/parsers/` implementing `AgentParser` (`resolveBaseDirs`, `listSessions`, `parseSession`, `probe`).
-2. Add it to `ALL_PARSERS` in `src/parsers/index.ts`.
+## Adding a new parser and testing
 
-Notes on tool pairing, multi-model switching, screenshot slicing, and HTML escaping are in [docs/antigravity-notes.md](./docs/antigravity-notes.md).
+Exporters only depend on `UnifiedSession` in `src/types.ts`:
+1. Add a parser under `src/parsers/` implementing `AgentParser`.
+2. Register it in `ALL_PARSERS` inside `src/parsers/index.ts`.
+3. Run `npm test`.
+
+See [docs/antigravity-notes.md](./docs/antigravity-notes.md) for parser edge cases, [CONTRIBUTING.md](./CONTRIBUTING.md) for contribution steps, and [CHANGELOG.md](./CHANGELOG.md) for release notes.
 
 ## Privacy and disclaimer
 
-1. **Runs locally**: The CLI, plugins, MCP server, and floating launcher run strictly on your machine. Source session logs are opened read-only, with no telemetry or upload logic. Playwright aborts outbound network requests while rendering PDF and PNG files.
-2. **No background data sharing**: The tool only writes files to paths you choose and returns tool output to the host client when you invoke it.
-3. **Redaction has limits**: Built-in regex masking catches common credential formats, but local paths, `file:///` links, custom business secrets, and pixels inside `--embed-media` images may remain.
-4. **Sharing is your responsibility**: After files are written locally, reviewing, encrypting, publishing, or sharing them is up to you. The project is provided "as is" without warranty for privacy leaks or account issues caused by sharing exported files.
+1. **Runs locally**: The CLI, plugins, MCP server, and floating launcher run strictly on your machine. Source session logs are opened read-only, with no telemetry or upload logic. Playwright aborts outbound network requests during PDF and PNG rendering.
+2. **No background sharing**: The tool only writes files to paths you choose and returns tool output to the host client when you invoke it.
+3. **Redaction has limits**: Built-in regex rules miss unlabeled secrets, local paths, `file:///` links, and pixels inside `--embed-media` images.
+4. **Sharing is your responsibility**: Reviewing, encrypting, publishing, or sharing exported files is up to you. The project is provided "as is".
 
 ## Feedback
 

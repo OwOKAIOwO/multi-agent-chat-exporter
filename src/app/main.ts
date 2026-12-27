@@ -160,7 +160,7 @@ const I18N = {
     subtitle: 'Local & offline · Read-only source logs · Redacted by default',
     allAgents: 'All agents',
     agentFilter: 'Filter agent',
-    searchPlaceholder: 'Search title / ID / workspace',
+    searchPlaceholder: 'Search title or ID',
     searchLabel: 'Search sessions',
     themeLabel: 'Theme',
     fillStyleLabel: 'Fill style',

@@ -9,11 +9,11 @@ import {
 import type { AgentId } from './types.js';
 import { openUrlInBrowser, readLauncherPrefs, startLocalUiServer } from './web-ui.js';
 
-const USAGE = `multi-agent-chat-exporter (mace) v0.8.0 — Offline read-only coding agent chat exporter
+const USAGE = `multi-agent-chat-exporter (mace) v0.9.0 — Offline read-only coding agent chat exporter
 
 Usage:
   mace ui [--port <n>] [--agent <id>] [--session <id>] [--theme <id>] [--fill <gradient|solid>] [--lang <zh|en>] [--app] [--ready-json] [--no-open]
-  mace list-sessions [--agent <antigravity|codex|claude-code|dsh|all>] [--json]
+  mace list-sessions [--agent <antigravity|codex|claude-code|dsh|gemini|all>] [--json]
                      [--since <date>] [--until <date>] [--query <text>]
                      [--workspace <text>] [--model <pattern>] [--limit <n>]
   mace list-turns --agent <id> --session <id-or-path> [--json]
@@ -38,6 +38,7 @@ Environment overrides:
   CODEX_HOME                           (default: ~/.codex)
   CLAUDE_CONFIG_DIR / CLAUDE_CODE_DIR  (default: ~/.claude)
   DSH_HOME                             (default: ~/.dsh)
+  GEMINI_EXPORT_DIR                    (default: ~/.mace/gemini-exports + ~/Downloads/Takeout/...)
   MACE_BROWSER_PATH                    (optional Chrome/Edge/Chromium path for PDF/PNG)
 `;
 
@@ -188,7 +189,7 @@ async function main(): Promise<void> {
 
   if (command === 'list-turns') {
     if (!values.agent || values.agent === 'all') {
-      throw new Error('Missing required --agent <antigravity|codex|claude-code|dsh>.');
+      throw new Error('Missing required --agent <antigravity|codex|claude-code|dsh|gemini>.');
     }
     if (!values.session) {
       throw new Error('Missing required --session <id-or-path>.');
@@ -222,7 +223,7 @@ async function main(): Promise<void> {
 
   if (command === 'export') {
     if (!values.agent || values.agent === 'all') {
-      throw new Error('Missing required --agent <antigravity|codex|claude-code|dsh>.');
+      throw new Error('Missing required --agent <antigravity|codex|claude-code|dsh|gemini>.');
     }
     if (!values.session) {
       throw new Error('Missing required --session <id-or-path>.');

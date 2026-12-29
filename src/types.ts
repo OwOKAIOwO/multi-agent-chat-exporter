@@ -1,4 +1,4 @@
-export type AgentId = 'antigravity' | 'codex' | 'claude-code' | 'dsh';
+export type AgentId = 'antigravity' | 'codex' | 'claude-code' | 'dsh' | 'gemini';
 
 export type MessageRole = 'system' | 'user' | 'assistant' | 'tool';
 

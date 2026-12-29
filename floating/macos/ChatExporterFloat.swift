@@ -408,7 +408,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         applyVisualState()
         restoreOrDefaultPosition()
-        if prefs.mode == "codex" {
+        if prefs.mode != "always" {
             syncCodexWindowPosition()
         } else {
             panel.orderFrontRegardless()
@@ -437,7 +437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self = self else { return }
             self.clampPanelToScreen()
             self.panel.level = .floating
-            if self.prefs.mode == "codex" {
+            if self.prefs.mode != "always" {
                 self.syncCodexWindowPosition()
             } else {
                 self.panel.orderFrontRegardless()
@@ -515,14 +515,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 applyVisualState()
             }
         }
-        if prefs.mode == "codex" {
+        if prefs.mode != "always" {
             syncCodexWindowPosition()
         } else if tickCount % 10 == 0 {
             panel.level = .floating
             panel.orderFrontRegardless()
         }
         if codexBound && prefs.bindCodex && tickCount % 2 == 0 {
-            if isCodexRunning() {
+            if isTargetAppRunning() {
                 codexAbsentTicks = 0
             } else {
                 codexAbsentTicks += 1
@@ -533,19 +533,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func isCodexRunning() -> Bool {
+    private func isCodexApp(_ app: NSRunningApplication) -> Bool {
+        let name = (app.localizedName ?? "").lowercased()
+        let bid = (app.bundleIdentifier ?? "").lowercased()
+        return name.contains("codex") || bid.contains("codex")
+    }
+
+    private func isGeminiApp(_ app: NSRunningApplication) -> Bool {
+        let name = (app.localizedName ?? "").lowercased()
+        let bid = (app.bundleIdentifier ?? "").lowercased()
+        if name.contains("antigravity") || bid.contains("antigravity") { return false }
+        return name.contains("gemini") || bid.contains("gemini")
+    }
+
+    private func isTargetAppRunning() -> Bool {
         NSWorkspace.shared.runningApplications.contains {
-            let name = ($0.localizedName ?? "").lowercased()
-            let bid = ($0.bundleIdentifier ?? "").lowercased()
-            return name.contains("codex") || bid.contains("codex")
+            if prefs.mode == "gemini" { return isGeminiApp($0) }
+            if prefs.mode == "both" { return isCodexApp($0) || isGeminiApp($0) }
+            return isCodexApp($0)
         }
     }
 
     private func syncCodexWindowPosition() {
-        let apps = NSWorkspace.shared.runningApplications.filter {
-            let name = ($0.localizedName ?? "").lowercased()
-            let bid = ($0.bundleIdentifier ?? "").lowercased()
-            return name.contains("codex") || bid.contains("codex")
+        let apps: [NSRunningApplication]
+        if prefs.mode == "gemini" {
+            apps = NSWorkspace.shared.runningApplications.filter { isGeminiApp($0) }
+        } else if prefs.mode == "both" {
+            let matching = NSWorkspace.shared.runningApplications.filter { isCodexApp($0) || isGeminiApp($0) }
+            if let front = NSWorkspace.shared.frontmostApplication,
+               (isCodexApp(front) || isGeminiApp(front)) {
+                apps = [front] + matching.filter { $0.processIdentifier != front.processIdentifier }
+            } else {
+                apps = matching
+            }
+        } else {
+            apps = NSWorkspace.shared.runningApplications.filter { isCodexApp($0) }
         }
         let pids = Set(apps.map { $0.processIdentifier })
         if pids.isEmpty {
@@ -647,7 +669,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard ensureUiServer(), let base = baseUrl, let token = uiToken else { return }
         var comps = URLComponents(string: "\(base)/")
         var items: [URLQueryItem] = []
-        if prefs.agent != "all" {
+        let openGeminiImport = prefs.agent == "gemini" || prefs.mode == "gemini"
+        if openGeminiImport {
+            items.append(URLQueryItem(name: "agent", value: "gemini"))
+            items.append(URLQueryItem(name: "tab", value: "import"))
+        } else if prefs.agent != "all" {
             items.append(URLQueryItem(name: "agent", value: prefs.agent))
         }
         items.append(URLQueryItem(name: "theme", value: prefs.theme))
@@ -739,7 +765,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let id = sender.representedObject as? String else { return }
         prefs.mode = id
         savePrefs()
-        if id == "codex" {
+        if id != "always" {
             syncCodexWindowPosition()
         } else {
             restoreOrDefaultPosition()
@@ -827,7 +853,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let modeItem = NSMenuItem(title: tr("显示方式", "Display Mode"), action: nil, keyEquivalent: "")
         let modeSub = NSMenu()
-        for (id, zh, en) in [("always", "始终悬浮", "Always Float"), ("codex", "仅跟随 Codex 窗口", "Follow Codex Window")] {
+        for (id, zh, en) in [
+            ("always", "始终悬浮", "Always Float"),
+            ("codex", "仅跟随 Codex 窗口", "Follow Codex Window"),
+            ("gemini", "仅跟随 Gemini 桌面端", "Follow Gemini Desktop"),
+            ("both", "跟随 Codex 或 Gemini", "Follow Codex or Gemini"),
+        ] {
             let mi = NSMenuItem(title: tr(zh, en), action: #selector(selectMode(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = id
@@ -839,7 +870,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let agentItem = NSMenuItem(title: tr("默认助手", "Default Agent"), action: nil, keyEquivalent: "")
         let agentSub = NSMenu()
-        for (id, label) in [("codex", "Codex"), ("antigravity", "Antigravity"), ("all", tr("全部助手", "All Agents"))] {
+        for (id, label) in [
+            ("codex", "Codex"),
+            ("antigravity", "Antigravity"),
+            ("gemini", "Gemini Desktop"),
+            ("all", tr("全部助手", "All Agents")),
+        ] {
             let mi = NSMenuItem(title: label, action: #selector(selectAgent(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = id

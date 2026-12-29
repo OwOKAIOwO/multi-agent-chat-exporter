@@ -50,6 +50,17 @@ type ExportFormat = 'md' | 'html' | 'pdf' | 'png';
 type ThemeId = 'auto' | 'gemini' | 'midnight' | 'ivory' | 'aurora' | 'sakura' | 'amber' | 'terminal' | 'custom';
 type FillStyleId = 'gradient' | 'solid';
 type LangId = 'zh' | 'en';
+type WorkspaceTab = 'sessions' | 'import';
+
+interface ImportPreview {
+  title: string;
+  agent: string;
+  formatVersion: string;
+  messageCount: number;
+  turnCount: number;
+  turns: TurnItem[];
+  warnings: string[];
+}
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const THEME_IDS: ReadonlyArray<ThemeId> = [
@@ -144,6 +155,24 @@ const I18N = {
     errNeedModel: '请选择至少一个模型。',
     errMissingToken: '缺少访问令牌，请通过悬浮图标、mace ui 或 open_exporter 给出的本地链接打开。',
     errInitUi: '初始化本地 UI 失败',
+    tabSessions: '本地会话',
+    tabImport: '粘贴 / 导入',
+    importHint: 'Gemini 桌面端历史保存在云端。你可以直接粘贴复制的对话，或导入 Google Takeout（MyActivity.json / MyActivity.html）以及本地 .md / .txt / .html 文件。',
+    importReadClipboard: '从剪贴板读取',
+    importOpenFile: '选择本地文件',
+    importParsePreview: '解析预览',
+    importParsing: '解析中…',
+    importClear: '清空',
+    importSourceLabel: '来源助手',
+    importTitleLabel: '会话标题（可选）',
+    importTitlePlaceholder: '留空则自动取首条提问',
+    importTextareaPlaceholder: '在这里粘贴对话内容（支持 User:/Gemini:、HTML 或 Google Takeout JSON）…',
+    importPreviewSummary: (msgs: number, turns: number, fmt: string) =>
+      `已识别 ${msgs} 条消息 · ${turns} 轮对话 · 格式 ${fmt}`,
+    importNeedContent: '请先粘贴对话内容或选择一个本地文件。',
+    importClipboardDenied: '浏览器未允许读取剪贴板，请直接在下方文本框按 Ctrl+V / Cmd+V 粘贴。',
+    importIframeNotice: '粘贴 / 导入功能请在独立本地 Web UI 或悬浮图标窗口中使用（npm run ui）。',
+    importFileLoaded: (name: string) => `已加载文件：${name}`,
     themes: {
       auto: '跟随宿主',
       gemini: 'Gemini 雾紫蓝',
@@ -232,6 +261,24 @@ const I18N = {
     errNeedModel: 'Select at least one model.',
     errMissingToken: 'Missing access token. Open via the floating icon, mace ui, or open_exporter link.',
     errInitUi: 'Failed to initialize local UI',
+    tabSessions: 'Local sessions',
+    tabImport: 'Import / Paste',
+    importHint: 'Gemini Desktop stores chat history in Google cloud. Paste copied text directly, or open a Google Takeout file (MyActivity.json / MyActivity.html) or saved .md / .txt / .html export.',
+    importReadClipboard: 'Read clipboard',
+    importOpenFile: 'Open file',
+    importParsePreview: 'Parse preview',
+    importParsing: 'Parsing…',
+    importClear: 'Clear',
+    importSourceLabel: 'Source agent',
+    importTitleLabel: 'Title (optional)',
+    importTitlePlaceholder: 'Auto-detected from first prompt',
+    importTextareaPlaceholder: 'Paste chat text (User:/Gemini:, HTML, or Google Takeout JSON)…',
+    importPreviewSummary: (msgs: number, turns: number, fmt: string) =>
+      `Parsed ${msgs} messages · ${turns} turns · ${fmt}`,
+    importNeedContent: 'Paste chat text or pick a local file first.',
+    importClipboardDenied: 'Clipboard access was denied. Press Ctrl+V / Cmd+V inside the box below.',
+    importIframeNotice: 'Use the standalone Web UI or floating icon window (npm run ui) for Import / Paste.',
+    importFileLoaded: (name: string) => `Loaded file: ${name}`,
     themes: {
       auto: 'Match host',
       gemini: 'Gemini Mist',
@@ -253,6 +300,7 @@ const httpToken = urlParams?.get('token') ?? '';
 const explicitUrlTheme = urlParams?.get('theme');
 const explicitUrlFill = urlParams?.get('fill');
 const explicitUrlLang = urlParams?.get('lang');
+const explicitUrlTab = urlParams?.get('tab');
 
 function safeGetStorage(key: string): string | null {
   try {
@@ -304,6 +352,13 @@ const state = {
   customColor: initialColor('mace-color1', '#6B9BF5'),
   customColor2: initialColor('mace-color2', '#9A7FF0'),
   lang: initialLang(),
+  activeTab: (explicitUrlTab === 'import' ? 'import' : 'sessions') as WorkspaceTab,
+  importText: '',
+  importTitle: '',
+  importAgent: (urlParams?.get('agent') && urlParams.get('agent') !== 'all' ? urlParams.get('agent')! : 'gemini'),
+  importNote: '',
+  importPreview: null as ImportPreview | null,
+  importPreviewLoading: false,
   sessions: [] as SessionItem[],
   agentFilter: 'all',
   query: '',
@@ -368,7 +423,7 @@ const CUSTOM_CSS_VARS = [
   '--rim-highlight',
 ];
 
-const app = isHttpMode ? null : new App({ name: 'Chat Exporter', version: '0.8.0' }, {});
+const app = isHttpMode ? null : new App({ name: 'Chat Exporter', version: '0.9.0' }, {});
 
 function applyAppearance(options: { persist?: boolean; syncRemote?: boolean } = {}): void {
   const rootStyle = document.documentElement.style;
@@ -462,6 +517,14 @@ function joinPath(dir: string, file: string): string {
 }
 
 function computeDefaultOutputPath(): string {
+  if (state.activeTab === 'import') {
+    let suffix = 'pasted';
+    if (state.scope === 'turn') {
+      const spec = getEffectiveTurnSpec();
+      suffix = spec ? `pasted-t${spec.replace(/[^A-Za-z0-9_-]/g, '_')}` : 'pasted-turn';
+    }
+    return joinPath(state.defaultOutputDir, `${state.importAgent}-${suffix}.${state.format}`);
+  }
   const s = getSelectedSession();
   if (!s) return '';
   const shortId = s.sessionId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 8) || 'session';
@@ -629,6 +692,128 @@ async function loadTurns(): Promise<void> {
   }
 }
 
+async function runPreviewPasted(): Promise<void> {
+  if (!isHttpMode) return;
+  const content = state.importText.trim();
+  if (!content) {
+    state.importPreview = null;
+    state.turns = [];
+    state.selectedTurns.clear();
+    render();
+    return;
+  }
+  state.importPreviewLoading = true;
+  state.error = '';
+  render();
+  try {
+    const resp = await fetch('/api/preview-pasted', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Mace-Token': httpToken,
+      },
+      body: JSON.stringify({
+        content: state.importText,
+        agent: state.importAgent,
+        title: state.importTitle.trim() || undefined,
+      }),
+    });
+    const text = await resp.text();
+    const data = text ? JSON.parse(text) : {};
+    if (!resp.ok) {
+      throw new Error((data as { error?: string }).error || text || t().errLoadTurns);
+    }
+    const preview = data as ImportPreview;
+    state.importPreview = preview;
+    state.turns = Array.isArray(preview.turns) ? preview.turns : [];
+    state.selectedTurns.clear();
+    state.customTurnSpec = '';
+    refreshAutoOutputPath();
+  } catch (err) {
+    state.error = err instanceof Error ? err.message : String(err);
+    state.importPreview = null;
+  } finally {
+    state.importPreviewLoading = false;
+    render();
+  }
+}
+
+async function runExportPasted(): Promise<void> {
+  if (!isHttpMode) {
+    state.error = t().importIframeNotice;
+    render();
+    return;
+  }
+  state.error = '';
+  state.previewNote = '';
+  state.result = null;
+  if (!state.importText.trim()) {
+    state.error = t().importNeedContent;
+    render();
+    return;
+  }
+
+  const outPath = state.outputPath.trim() || computeDefaultOutputPath();
+  if (!outPath) {
+    state.error = t().errOutputPath;
+    render();
+    return;
+  }
+
+  const args: Record<string, unknown> = {
+    content: state.importText,
+    agent: state.importAgent,
+    title: state.importTitle.trim() || undefined,
+    format: state.format,
+    outputPath: outPath,
+    redact: state.redact,
+    includeReasoning: state.includeReasoning,
+    includeToolCalls: state.includeToolCalls,
+    expandReasoning: state.expandReasoning,
+    expandTools: state.expandTools,
+    embedMedia: state.format !== 'md' && state.embedMedia,
+  };
+
+  if (state.scope === 'turn') {
+    const spec = getEffectiveTurnSpec();
+    if (!spec) {
+      state.error = t().errNeedTurn;
+      render();
+      return;
+    }
+    args.turn = spec;
+  }
+  if (state.format === 'pdf') args.pdfEngine = state.pdfEngine;
+  if (state.format === 'png' || state.format === 'pdf') {
+    const parsedW = Number(state.width);
+    if (Number.isInteger(parsedW) && parsedW >= 320 && parsedW <= 3840) args.width = parsedW;
+  }
+
+  state.exporting = true;
+  render();
+  try {
+    const resp = await fetch('/api/export-pasted', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Mace-Token': httpToken,
+      },
+      body: JSON.stringify(args),
+    });
+    const text = await resp.text();
+    const data = text ? JSON.parse(text) : {};
+    if (!resp.ok) {
+      throw new Error((data as { error?: string }).error || text || t().errExport);
+    }
+    state.result = data as ExportReceipt;
+  } catch (err) {
+    state.error = err instanceof Error ? err.message : String(err);
+  } finally {
+    state.exporting = false;
+    render();
+  }
+}
+
 async function runExport(): Promise<void> {
   const s = getSelectedSession();
   if (!s) return;
@@ -726,6 +911,7 @@ function renderTopBar(): HTMLElement {
     el('option', { value: 'codex', selected: state.agentFilter === 'codex' }, 'Codex'),
     el('option', { value: 'claude-code', selected: state.agentFilter === 'claude-code' }, 'Claude Code'),
     el('option', { value: 'dsh', selected: state.agentFilter === 'dsh' }, 'DSH'),
+    el('option', { value: 'gemini', selected: state.agentFilter === 'gemini' }, 'Gemini Desktop'),
   );
   agentSelect.addEventListener('change', () => {
     state.agentFilter = agentSelect.value;
@@ -926,15 +1112,228 @@ function renderSessionList(): HTMLElement {
   );
 }
 
-function renderScopeSection(s: SessionItem): HTMLElement {
+function renderModeTabs(): HTMLElement {
   const tr = t();
-  const scopeButtons = (
-    [
-      ['full', tr.scopeFull],
-      ['turn', tr.scopeTurn],
-      ['model', tr.scopeModel],
-    ] as const
-  ).map(([mode, label]) => {
+  const mkTab = (id: WorkspaceTab, label: string) => {
+    const btn = el(
+      'button',
+      { type: 'button', className: `mode-tab${state.activeTab === id ? ' active' : ''}` },
+      label,
+    );
+    btn.addEventListener('click', () => {
+      if (state.activeTab === id) return;
+      state.activeTab = id;
+      state.result = null;
+      state.error = '';
+      state.previewNote = '';
+      state.outputPathDirty = false;
+      if (id === 'import') {
+        if (state.scope === 'model') state.scope = 'full';
+        state.turns = state.importPreview?.turns ?? [];
+      } else {
+        state.turns = [];
+        if (state.selectedKey) void loadTurns();
+      }
+      refreshAutoOutputPath();
+      render();
+    });
+    return btn;
+  };
+  return el(
+    'nav',
+    { className: 'mode-tabs', 'aria-label': 'Workspace mode' },
+    mkTab('sessions', tr.tabSessions),
+    mkTab('import', tr.tabImport),
+  );
+}
+
+function renderImportPanel(): HTMLElement {
+  const tr = t();
+  if (!isHttpMode) {
+    return el(
+      'main',
+      { className: 'panel' },
+      el('div', { className: 'empty' }, tr.importIframeNotice),
+    );
+  }
+
+  const fileInput = el('input', {
+    type: 'file',
+    accept: '.json,.html,.htm,.md,.txt',
+    style: 'display:none',
+  }) as HTMLInputElement;
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      state.importText = text;
+      state.importNote = tr.importFileLoaded(file.name);
+      if (!state.importTitle.trim()) {
+        state.importTitle = file.name.replace(/\.[^.]+$/, '');
+      }
+      void runPreviewPasted();
+    } catch (err) {
+      state.error = err instanceof Error ? err.message : String(err);
+      render();
+    } finally {
+      fileInput.value = '';
+    }
+  });
+
+  const clipBtn = el('button', { type: 'button' }, tr.importReadClipboard);
+  clipBtn.addEventListener('click', async () => {
+    state.error = '';
+    try {
+      const text = await navigator.clipboard.readText();
+      state.importText = text;
+      state.importNote = '';
+      void runPreviewPasted();
+    } catch {
+      state.importNote = tr.importClipboardDenied;
+      render();
+    }
+  });
+
+  const openFileBtn = el('button', { type: 'button' }, tr.importOpenFile);
+  openFileBtn.addEventListener('click', () => fileInput.click());
+
+  const parseBtn = el(
+    'button',
+    { type: 'button', disabled: state.importPreviewLoading },
+    state.importPreviewLoading ? tr.importParsing : tr.importParsePreview,
+  );
+  parseBtn.addEventListener('click', () => {
+    void runPreviewPasted();
+  });
+
+  const clearBtn = el('button', { type: 'button' }, tr.importClear);
+  clearBtn.addEventListener('click', () => {
+    state.importText = '';
+    state.importTitle = '';
+    state.importNote = '';
+    state.importPreview = null;
+    state.turns = [];
+    state.selectedTurns.clear();
+    state.customTurnSpec = '';
+    state.result = null;
+    state.error = '';
+    render();
+  });
+
+  const srcSelect = el(
+    'select',
+    { 'aria-label': tr.importSourceLabel },
+    el('option', { value: 'gemini', selected: state.importAgent === 'gemini' }, 'Gemini Desktop'),
+    el('option', { value: 'antigravity', selected: state.importAgent === 'antigravity' }, 'Antigravity'),
+    el('option', { value: 'codex', selected: state.importAgent === 'codex' }, 'Codex'),
+    el('option', { value: 'claude-code', selected: state.importAgent === 'claude-code' }, 'Claude Code'),
+    el('option', { value: 'dsh', selected: state.importAgent === 'dsh' }, 'DSH'),
+  );
+  srcSelect.addEventListener('change', () => {
+    state.importAgent = srcSelect.value;
+    state.outputPathDirty = false;
+    refreshAutoOutputPath();
+    render();
+  });
+
+  const titleInput = el('input', {
+    type: 'text',
+    value: state.importTitle,
+    placeholder: tr.importTitlePlaceholder,
+    'aria-label': tr.importTitleLabel,
+  });
+  titleInput.addEventListener('input', () => {
+    state.importTitle = titleInput.value;
+  });
+
+  const textarea = el('textarea', {
+    className: 'import-textarea',
+    placeholder: tr.importTextareaPlaceholder,
+    'aria-label': tr.importTextareaPlaceholder,
+  }) as HTMLTextAreaElement;
+  textarea.value = state.importText;
+  textarea.addEventListener('input', () => {
+    state.importText = textarea.value;
+  });
+  textarea.addEventListener('paste', () => {
+    setTimeout(() => {
+      state.importText = textarea.value;
+      void runPreviewPasted();
+    }, 50);
+  });
+
+  const previewNodes: Array<Node | null> = [];
+  if (state.importNote) {
+    previewNodes.push(el('div', { className: 'hint' }, state.importNote));
+  }
+  if (state.importPreview) {
+    previewNodes.push(
+      el(
+        'div',
+        { className: 'session-meta' },
+        el(
+          'span',
+          { className: 'pill' },
+          tr.importPreviewSummary(
+            state.importPreview.messageCount,
+            state.importPreview.turnCount,
+            state.importPreview.formatVersion,
+          ),
+        ),
+      ),
+    );
+    if (state.importPreview.warnings.length > 0) {
+      previewNodes.push(
+        el(
+          'div',
+          { className: 'warn-box' },
+          el('ul', { className: 'file-list' }, ...state.importPreview.warnings.map((w) => el('li', undefined, w))),
+        ),
+      );
+    }
+  }
+
+  const fakeSession: SessionItem = {
+    sessionId: `${state.importAgent}-pasted`,
+    agent: state.importAgent,
+    title: state.importTitle || state.importPreview?.title || 'Imported chat',
+    turnCount: state.importPreview?.turnCount,
+  };
+
+  const exportBtn = el(
+    'button',
+    { type: 'button', className: 'btn-primary', disabled: state.exporting },
+    state.exporting ? tr.exportingBtn : tr.exportBtn,
+  );
+  exportBtn.addEventListener('click', () => {
+    void runExportPasted();
+  });
+
+  return el(
+    'main',
+    { className: 'panel' },
+    el('div', { className: 'hint' }, tr.importHint),
+    el('div', { className: 'import-toolbar' }, clipBtn, openFileBtn, parseBtn, clearBtn, fileInput),
+    el('div', { className: 'row' }, el('span', { className: 'hint' }, tr.importSourceLabel), srcSelect, titleInput),
+    textarea,
+    ...previewNodes,
+    renderScopeSection(fakeSession, false),
+    renderFormatSection(),
+    renderOptionsSection(),
+    el('div', { className: 'row' }, exportBtn),
+    renderResult(),
+  );
+}
+
+function renderScopeSection(s: SessionItem, allowModel = true): HTMLElement {
+  const tr = t();
+  const rawScopes: Array<[ScopeMode, string]> = [
+    ['full', tr.scopeFull],
+    ['turn', tr.scopeTurn],
+  ];
+  if (allowModel) rawScopes.push(['model', tr.scopeModel]);
+  const scopeButtons = rawScopes.map(([mode, label]) => {
     const btn = el(
       'button',
       { type: 'button', className: `seg-btn${state.scope === mode ? ' active' : ''}` },
@@ -1284,9 +1683,14 @@ function renderExportPanel(): HTMLElement {
 function render(): void {
   const root = document.getElementById('app');
   if (!root) return;
+  const body =
+    state.activeTab === 'import'
+      ? renderImportPanel()
+      : el('div', { className: 'grid' }, renderSessionList(), renderExportPanel());
   root.replaceChildren(
     renderTopBar(),
-    el('div', { className: 'grid' }, renderSessionList(), renderExportPanel()),
+    renderModeTabs(),
+    body,
     el('footer', { className: 'footer' }, t().footer),
   );
 }
@@ -1303,9 +1707,15 @@ function applyInitialPayload(payload?: OpenExporterPayload): void {
       : state.sessions[0];
     if (pre) {
       state.selectedKey = sessionKey(pre);
-      state.outputPathDirty = false;
+      if (state.activeTab === 'import') {
+        refreshAutoOutputPath();
+      } else {
+        state.outputPathDirty = false;
+        refreshAutoOutputPath();
+        void loadTurns();
+      }
+    } else if (state.activeTab === 'import') {
       refreshAutoOutputPath();
-      void loadTurns();
     }
   }
   render();
@@ -1380,6 +1790,10 @@ async function boot(): Promise<void> {
       const agent = urlParams?.get('agent');
       const session = urlParams?.get('session');
       if (agent) initParams.set('agent', agent);
+      if (explicitUrlTab === 'import') {
+        state.activeTab = 'import';
+        refreshAutoOutputPath();
+      }
       if (session) initParams.set('session', session);
       const qs = initParams.toString();
       const resp = await fetch(`/api/init${qs ? `?${qs}` : ''}`, {

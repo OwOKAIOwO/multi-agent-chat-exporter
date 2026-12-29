@@ -89,6 +89,7 @@ before(async () => {
       CODEX_HOME: codexHome,
       CLAUDE_CONFIG_DIR: path.join(tempRoot, 'empty-claude'),
       DSH_HOME: path.join(tempRoot, 'empty-dsh'),
+      GEMINI_EXPORT_DIR: path.join(tempRoot, 'empty-gemini'),
     },
   });
   mcpClient = new Client({ name: 'mace-v05-client', version: '0.5.0' });

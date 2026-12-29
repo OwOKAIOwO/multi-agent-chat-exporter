@@ -46,6 +46,12 @@ public static class MaceWin32 {
 
     [DllImport("user32.dll")]
     public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 }
 "@
 }
@@ -102,6 +108,8 @@ $script:strings = @{
         modeMenu     = '显示方式'
         modeAlways   = '始终悬浮'
         modeCodex    = '仅跟随 Codex 窗口'
+        modeGemini   = '仅跟随 Gemini 桌面端'
+        modeBoth     = '跟随 Codex 或 Gemini'
         agentMenu    = '默认助手'
         agentAll     = '全部助手'
         langMenu     = '语言 / Language'
@@ -136,6 +144,8 @@ $script:strings = @{
         modeMenu     = 'Display Mode'
         modeAlways   = 'Always Float'
         modeCodex    = 'Follow Codex Window'
+        modeGemini   = 'Follow Gemini Desktop'
+        modeBoth     = 'Follow Codex or Gemini'
         agentMenu    = 'Default Agent'
         agentAll     = 'All Agents'
         langMenu     = 'Language / 语言'
@@ -221,8 +231,8 @@ function Load-Prefs {
         if ($raw.PSObject.Properties['customColor2'] -and ([string]$raw.customColor2 -match $script:hexRegex)) { $customColor2 = [string]$raw.customColor2 }
         if ($raw.PSObject.Properties['lang'] -and (@('zh', 'en') -contains [string]$raw.lang)) { $lang = [string]$raw.lang }
         if ($raw.PSObject.Properties['shape'] -and (@('orb', 'pill') -contains [string]$raw.shape)) { $shape = [string]$raw.shape }
-        if ($raw.PSObject.Properties['mode'] -and (@('always', 'codex') -contains [string]$raw.mode)) { $mode = [string]$raw.mode }
-        if ($raw.PSObject.Properties['agent'] -and (@('codex', 'antigravity', 'claude-code', 'dsh', 'all') -contains [string]$raw.agent)) { $agent = [string]$raw.agent }
+        if ($raw.PSObject.Properties['mode'] -and (@('always', 'codex', 'gemini', 'both') -contains [string]$raw.mode)) { $mode = [string]$raw.mode }
+        if ($raw.PSObject.Properties['agent'] -and (@('codex', 'antigravity', 'gemini', 'claude-code', 'dsh', 'all') -contains [string]$raw.agent)) { $agent = [string]$raw.agent }
         if ($raw.PSObject.Properties['bindCodex'] -and ($raw.bindCodex -is [bool])) { $bindCodex = [bool]$raw.bindCodex }
         if ($raw.PSObject.Properties['x'] -and $null -ne $raw.x) { $x = [double]$raw.x }
         if ($raw.PSObject.Properties['y'] -and $null -ne $raw.y) { $y = [double]$raw.y }
@@ -606,11 +616,19 @@ function Ensure-UiServer {
 
 function Open-ExporterWindow {
     if (-not (Ensure-UiServer)) { return }
-    $agentQs = if ($script:prefs.agent -and $script:prefs.agent -ne 'all') { "agent=$([Uri]::EscapeDataString([string]$script:prefs.agent))&" } else { '' }
+    $openGeminiImport = ($script:prefs.agent -eq 'gemini') -or ($script:prefs.mode -eq 'gemini')
+    $agentQs = if ($openGeminiImport) {
+        'agent=gemini&'
+    } elseif ($script:prefs.agent -and $script:prefs.agent -ne 'all') {
+        "agent=$([Uri]::EscapeDataString([string]$script:prefs.agent))&"
+    } else {
+        ''
+    }
+    $tabQs = if ($openGeminiImport) { 'tab=import&' } else { '' }
     $themeQs = "theme=$([Uri]::EscapeDataString([string]$script:prefs.theme))&"
     $fillQs = "fill=$([Uri]::EscapeDataString([string]$script:prefs.fillStyle))&"
     $langQs = "lang=$([Uri]::EscapeDataString([string]$script:prefs.lang))&"
-    $url = "$($script:baseUrl)/?${agentQs}${themeQs}${fillQs}${langQs}token=$([Uri]::EscapeDataString($script:uiToken))"
+    $url = "$($script:baseUrl)/?${agentQs}${tabQs}${themeQs}${fillQs}${langQs}token=$([Uri]::EscapeDataString($script:uiToken))"
 
     $browser = Get-ChromiumBrowser
     if ($browser) {
@@ -796,13 +814,19 @@ function Build-Menus {
     $script:trayModeAlways.Add_Click({ Set-ModePref 'always' })
     $script:trayModeCodex = New-Object System.Windows.Forms.ToolStripMenuItem((S 'modeCodex'))
     $script:trayModeCodex.Add_Click({ Set-ModePref 'codex' })
+    $script:trayModeGemini = New-Object System.Windows.Forms.ToolStripMenuItem((S 'modeGemini'))
+    $script:trayModeGemini.Add_Click({ Set-ModePref 'gemini' })
+    $script:trayModeBoth = New-Object System.Windows.Forms.ToolStripMenuItem((S 'modeBoth'))
+    $script:trayModeBoth.Add_Click({ Set-ModePref 'both' })
     [void]$tMode.DropDownItems.Add($script:trayModeAlways)
     [void]$tMode.DropDownItems.Add($script:trayModeCodex)
+    [void]$tMode.DropDownItems.Add($script:trayModeGemini)
+    [void]$tMode.DropDownItems.Add($script:trayModeBoth)
     [void]$tm.Items.Add($tMode)
 
     $tAgent = New-Object System.Windows.Forms.ToolStripMenuItem((S 'agentMenu'))
     $script:trayAgentItems = @{}
-    foreach ($pair in @(@('codex', 'Codex'), @('antigravity', 'Antigravity'), @('all', (S 'agentAll')))) {
+    foreach ($pair in @(@('codex', 'Codex'), @('antigravity', 'Antigravity'), @('gemini', 'Gemini Desktop'), @('all', (S 'agentAll')))) {
         $mi = New-Object System.Windows.Forms.ToolStripMenuItem($pair[1])
         $mi.Tag = $pair[0]
         $mi.Add_Click({ param($s, $e) Set-AgentPref ([string]$s.Tag) })
@@ -898,14 +922,22 @@ function Build-Menus {
     $script:wpfModeCodex = New-Object System.Windows.Controls.MenuItem
     $script:wpfModeCodex.Header = S 'modeCodex'
     $script:wpfModeCodex.Add_Click({ Set-ModePref 'codex' })
+    $script:wpfModeGemini = New-Object System.Windows.Controls.MenuItem
+    $script:wpfModeGemini.Header = S 'modeGemini'
+    $script:wpfModeGemini.Add_Click({ Set-ModePref 'gemini' })
+    $script:wpfModeBoth = New-Object System.Windows.Controls.MenuItem
+    $script:wpfModeBoth.Header = S 'modeBoth'
+    $script:wpfModeBoth.Add_Click({ Set-ModePref 'both' })
     [void]$wMode.Items.Add($script:wpfModeAlways)
     [void]$wMode.Items.Add($script:wpfModeCodex)
+    [void]$wMode.Items.Add($script:wpfModeGemini)
+    [void]$wMode.Items.Add($script:wpfModeBoth)
     [void]$wm.Items.Add($wMode)
 
     $wAgent = New-Object System.Windows.Controls.MenuItem
     $wAgent.Header = S 'agentMenu'
     $script:wpfAgentItems = @{}
-    foreach ($pair in @(@('codex', 'Codex'), @('antigravity', 'Antigravity'), @('all', (S 'agentAll')))) {
+    foreach ($pair in @(@('codex', 'Codex'), @('antigravity', 'Antigravity'), @('gemini', 'Gemini Desktop'), @('all', (S 'agentAll')))) {
         $mi = New-Object System.Windows.Controls.MenuItem
         $mi.Header = $pair[1]
         $mi.Tag = $pair[0]
@@ -957,10 +989,14 @@ function Update-MenuChecks {
 
     $script:trayModeAlways.Checked = ($script:prefs.mode -eq 'always')
     $script:trayModeCodex.Checked = ($script:prefs.mode -eq 'codex')
+    $script:trayModeGemini.Checked = ($script:prefs.mode -eq 'gemini')
+    $script:trayModeBoth.Checked = ($script:prefs.mode -eq 'both')
     $script:wpfModeAlways.IsChecked = ($script:prefs.mode -eq 'always')
     $script:wpfModeCodex.IsChecked = ($script:prefs.mode -eq 'codex')
+    $script:wpfModeGemini.IsChecked = ($script:prefs.mode -eq 'gemini')
+    $script:wpfModeBoth.IsChecked = ($script:prefs.mode -eq 'both')
 
-    foreach ($k in @('codex', 'antigravity', 'all')) {
+    foreach ($k in @('codex', 'antigravity', 'gemini', 'all')) {
         if ($script:trayAgentItems.ContainsKey($k)) { $script:trayAgentItems[$k].Checked = ($script:prefs.agent -eq $k) }
         if ($script:wpfAgentItems.ContainsKey($k)) { $script:wpfAgentItems[$k].IsChecked = ($script:prefs.agent -eq $k) }
     }
@@ -982,10 +1018,19 @@ function Test-CodexRunning {
     return [bool]($procs | Select-Object -First 1)
 }
 
-function Find-CodexWindowRect {
-    $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object {
-        ($_.ProcessName -in @('Codex', 'ChatGPT') -or $_.MainWindowTitle -match 'Codex') -and $_.MainWindowHandle -ne [IntPtr]::Zero
-    }
+function Test-GeminiRunning {
+    $procs = Get-Process -Name 'Gemini' -ErrorAction SilentlyContinue
+    return [bool]($procs | Select-Object -First 1)
+}
+
+function Test-TargetAppRunning {
+    $m = [string]$script:prefs.mode
+    if ($m -eq 'gemini') { return (Test-GeminiRunning) }
+    if ($m -eq 'both') { return ((Test-CodexRunning) -or (Test-GeminiRunning)) }
+    return (Test-CodexRunning)
+}
+
+function Find-WindowRectForProcs($procs) {
     foreach ($p in $procs) {
         $h = $p.MainWindowHandle
         if (-not [MaceWin32]::IsWindowVisible($h)) { continue }
@@ -1000,16 +1045,57 @@ function Find-CodexWindowRect {
     return $null
 }
 
+function Find-CodexWindowRect {
+    $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        ($_.ProcessName -in @('Codex', 'ChatGPT') -or $_.MainWindowTitle -match 'Codex') -and $_.MainWindowHandle -ne [IntPtr]::Zero
+    }
+    return (Find-WindowRectForProcs $procs)
+}
+
+function Find-GeminiWindowRect {
+    $procs = Get-Process -Name 'Gemini' -ErrorAction SilentlyContinue | Where-Object {
+        $_.MainWindowHandle -ne [IntPtr]::Zero
+    }
+    return (Find-WindowRectForProcs $procs)
+}
+
+function Find-TargetWindowRect {
+    $m = [string]$script:prefs.mode
+    if ($m -eq 'codex') { return (Find-CodexWindowRect) }
+    if ($m -eq 'gemini') { return (Find-GeminiWindowRect) }
+    if ($m -eq 'both') {
+        $fg = [MaceWin32]::GetForegroundWindow()
+        if ($fg -ne [IntPtr]::Zero) {
+            $fgPid = [uint32]0
+            [void][MaceWin32]::GetWindowThreadProcessId($fg, [ref]$fgPid)
+            $fgProc = Get-Process -Id $fgPid -ErrorAction SilentlyContinue
+            if ($fgProc) {
+                if ($fgProc.ProcessName -eq 'Gemini') {
+                    $gr = Find-GeminiWindowRect
+                    if ($gr) { return $gr }
+                } elseif ($fgProc.ProcessName -in @('Codex', 'ChatGPT') -or $fgProc.MainWindowTitle -match 'Codex') {
+                    $cr = Find-CodexWindowRect
+                    if ($cr) { return $cr }
+                }
+            }
+        }
+        $c = Find-CodexWindowRect
+        if ($c) { return $c }
+        return (Find-GeminiWindowRect)
+    }
+    return $null
+}
+
 function Sync-CodexWindowPosition {
     if ($script:isDragging) { return }
-    if ($script:prefs.mode -ne 'codex') {
+    if ($script:prefs.mode -eq 'always') {
         if ($script:window.Visibility -ne [System.Windows.Visibility]::Visible) {
             $script:window.Visibility = [System.Windows.Visibility]::Visible
             Ensure-TopmostAndVisible
         }
         return
     }
-    $rect = Find-CodexWindowRect
+    $rect = Find-TargetWindowRect
     if (-not $rect) {
         if ($script:window.Visibility -ne [System.Windows.Visibility]::Hidden) {
             $script:window.Visibility = [System.Windows.Visibility]::Hidden
@@ -1115,21 +1201,21 @@ $script:pollTimer.Add_Tick({
             $script:recoveryCountdown = $remaining
             if ($fireNow) {
                 Refresh-TrayIcon
-                if ($script:prefs.mode -eq 'codex') { Sync-CodexWindowPosition }
+                if ($script:prefs.mode -ne 'always') { Sync-CodexWindowPosition }
                 Ensure-TopmostAndVisible
             }
         }
 
-        if ($script:prefs.mode -eq 'codex') { Sync-CodexWindowPosition }
+        if ($script:prefs.mode -ne 'always') { Sync-CodexWindowPosition }
 
         # Periodically re-assert HWND_TOPMOST so long idle sessions never bury the orb.
         if (($script:pollTick % 10) -eq 0 -and -not $script:isDragging -and $script:window.Visibility -eq [System.Windows.Visibility]::Visible) {
             Ensure-TopmostAndVisible
         }
 
-        # When auto-launched by Codex MCP, exit cleanly ~15s after Codex exits.
+        # When auto-launched by Codex MCP, exit cleanly ~15s after target host app exits.
         if ($script:codexBound -and [bool]$script:prefs.bindCodex -and ($script:pollTick % 2) -eq 0) {
-            if (Test-CodexRunning) {
+            if (Test-TargetAppRunning) {
                 $script:codexAbsentTicks = 0
             } else {
                 $script:codexAbsentTicks++
@@ -1152,7 +1238,7 @@ $script:pollTimer.Add_Tick({
                 if ($changed) {
                     if ($langChanged) { Build-Menus }
                     Apply-VisualState
-                    if ($script:prefs.mode -eq 'codex') { Sync-CodexWindowPosition }
+                    if ($script:prefs.mode -ne 'always') { Sync-CodexWindowPosition }
                     else { $script:window.Visibility = [System.Windows.Visibility]::Visible; Ensure-TopmostAndVisible }
                 }
             }
@@ -1196,7 +1282,7 @@ $script:window.Add_Closed({
 Build-Menus
 Apply-VisualState
 Set-InitialPosition
-if ($script:prefs.mode -eq 'codex') { Sync-CodexWindowPosition }
+if ($script:prefs.mode -ne 'always') { Sync-CodexWindowPosition }
 $script:pollTimer.Start()
 
 try {

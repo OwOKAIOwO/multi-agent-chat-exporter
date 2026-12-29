@@ -54,7 +54,7 @@ const TOOLS = [
       properties: {
         agent: {
           type: 'string',
-          enum: ['all', 'antigravity', 'codex', 'claude-code', 'dsh'],
+          enum: ['all', 'antigravity', 'codex', 'claude-code', 'dsh', 'gemini'],
           description: 'Optional initial agent filter.',
         },
         session: {
@@ -111,7 +111,7 @@ const TOOLS = [
       properties: {
         agent: {
           type: 'string',
-          enum: ['all', 'antigravity', 'codex', 'claude-code', 'dsh'],
+          enum: ['all', 'antigravity', 'codex', 'claude-code', 'dsh', 'gemini'],
           description: 'Filter by agent id (default: all).',
         },
         since: { type: 'string', description: 'Lower time bound (YYYY-MM-DD or ISO-8601).' },
@@ -133,7 +133,7 @@ const TOOLS = [
       type: 'object',
       required: ['agent', 'session'],
       properties: {
-        agent: { type: 'string', enum: ['antigravity', 'codex', 'claude-code', 'dsh'] },
+        agent: { type: 'string', enum: ['antigravity', 'codex', 'claude-code', 'dsh', 'gemini'] },
         session: { type: 'string', description: 'Session ID, unique ID prefix, or file path.' },
         includeReasoning: { type: 'boolean', default: true },
         includeToolCalls: { type: 'boolean', default: true },
@@ -152,7 +152,7 @@ const TOOLS = [
       type: 'object',
       required: ['agent', 'session'],
       properties: {
-        agent: { type: 'string', enum: ['antigravity', 'codex', 'claude-code', 'dsh'] },
+        agent: { type: 'string', enum: ['antigravity', 'codex', 'claude-code', 'dsh', 'gemini'] },
         session: { type: 'string', description: 'Session ID, unique ID prefix, or file path.' },
         format: { type: 'string', enum: ['md', 'html', 'pdf', 'png'], default: 'md' },
         outputPath: {
@@ -193,7 +193,7 @@ const TOOLS = [
       properties: {
         agent: {
           type: 'string',
-          enum: ['all', 'antigravity', 'codex', 'claude-code', 'dsh'],
+          enum: ['all', 'antigravity', 'codex', 'claude-code', 'dsh', 'gemini'],
           description: 'Optional agent id (default: all).',
         },
       },
@@ -224,7 +224,7 @@ function strArray(args: Record<string, unknown>, key: string): string[] | undefi
 }
 
 const server = new Server(
-  { name: 'multi-agent-chat-exporter', version: '0.8.0' },
+  { name: 'multi-agent-chat-exporter', version: '0.9.0' },
   { capabilities: { tools: {}, resources: {} } },
 );
 

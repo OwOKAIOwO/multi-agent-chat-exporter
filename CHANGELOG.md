@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.9.0
+
+- Added offline **Gemini Desktop** (`gemini`) parser (`src/parsers/gemini.ts`) supporting Google Takeout `MyActivity.json` / `MyActivity.html`, generic `{ sessionId, messages }` JSON, and saved `.md`/`.txt`/`.html` transcripts, with honest `probe` disclosure for cloud-only chat history (never touches encrypted cookies or auth files).
+- Added the **Import / Paste** (`粘贴 / 导入`) tab to the Web UI and authenticated `POST /api/preview-pasted` & `POST /api/export-pasted` endpoints (10 MB cap) with clipboard read, local file upload, live turn preview, turn slicing, default secret redaction, and MD/HTML/PDF/PNG export.
+- Extended floating desktop icon docking and auto-exit modes to `always | codex | gemini | both` on Windows (`Gemini.exe`) and macOS (`Gemini.app`), plus `Gemini Desktop` as a default agent that opens directly on `?agent=gemini&tab=import`.
+- Isolated existing test suites from host `GEMINI_EXPORT_DIR` and added `test/v0.9-gemini-desktop.test.mjs`.
+
 ## v0.8.0
 
 - Replaced OS-boot auto-start with **Launch with Codex** (`bindCodex: true` by default): the Codex plugin sets `MACE_HOST=codex`, `src/mcp-server.ts` auto-launches the floating icon single-instance safe (`--codex-bound`), and the icon exits cleanly ~15s after Codex closes.

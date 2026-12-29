@@ -9,7 +9,7 @@
 简体中文 | [English](./README.en.md)
 
 [![CI](https://github.com/OwOKAIOwO/multi-agent-chat-exporter/actions/workflows/ci.yml/badge.svg)](https://github.com/OwOKAIOwO/multi-agent-chat-exporter/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/version-v0.8.0-627fe0?style=flat-square)](./CHANGELOG.md)
+[![Release](https://img.shields.io/badge/version-v0.9.0-627fe0?style=flat-square)](./CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.15.0-3c873a?style=flat-square)](https://nodejs.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-5c657d?style=flat-square)](#快速开始)
 [![License: MIT](https://img.shields.io/badge/license-MIT-b08344?style=flat-square)](./LICENSE)
@@ -54,6 +54,7 @@
 | :--- | :--- | :--- |
 | Antigravity | 已跑通 | 在本机 6 个真实会话上验证过列表、轮次筛选、模型筛选和四种格式导出 |
 | Codex | 已跑通 | 已在本机 Codex `0.180.0-alpha.5.1` 真实环境验证插件安装、无审批阻塞调用、`open_exporter` 本地 Web UI 及四种格式导出 |
+| Gemini Desktop | 已适配 | 云端存储，不读取加密 Cookies/auth；支持悬浮球跟随/绑定 `Gemini.exe`/`Gemini.app`、Web UI「粘贴 / 导入」一键导出，以及离线解析 Google Takeout（`MyActivity.json` / `MyActivity.html`） |
 | Claude Code | 基础解析已完成 | 按公开 JSONL 格式写了解析器和单元测试，还没在真实安装环境核对 |
 | DSH (DeepSeek Harness) | 基础解析已完成 | 已验证能解压本机 Zstd 压缩的 `v4` 种子日志，多轮真实对话样本待核对 |
 | Cline / OpenCode / Kilo Code / Cursor Agent | 规划中 | 后续慢慢接，计划标为 experimental |
@@ -115,7 +116,7 @@ npm run install:float
 操作方式：
 - **左键点一下**：在无标签栏、无地址栏的独立应用窗口（`--app=` 模式）打开导出界面。
 - **按住拖动**：自由摆到屏幕或 Codex 窗口边上，自动记住位置（**跟随 Codex 窗口**模式下也会保留你拖过的位置）。
-- **右键图标或托盘/菜单栏**：实时切换 **7 套柔和预设 / 自定义颜色**、**纯色 / 渐变**、**中英文**、**圆形悬浮球 / 胶囊文字按钮**、**始终悬浮 / 跟随 Codex 窗口**、**默认助手**、**跟随 Codex 自动启动**（装好 Codex 插件后打开 Codex 即自动拉起、关闭约 15 秒后自动退出），或**退出悬浮图标**（会顺带关掉它拉起的本地服务）。所有设置保存在 `~/.mace/launcher-prefs.json`，异常日志写入 `~/.mace/float.log`。
+- **右键图标或托盘/菜单栏**：实时切换 **7 套柔和预设 / 自定义颜色**、**纯色 / 渐变**、**中英文**、**圆形悬浮球 / 胶囊文字按钮**、**始终悬浮 / 跟随 Codex / 跟随 Gemini / 同时跟随 Codex & Gemini**、**默认助手**（选 **Gemini Desktop** 或跟随 Gemini 时直接打开「粘贴 / 导入」页）、**跟随 Codex 自动启动**（装好 Codex 插件后打开 Codex 即自动拉起、关闭约 15 秒后自动退出），或**退出悬浮图标**（会顺带关掉它拉起的本地服务）。所有设置保存在 `~/.mace/launcher-prefs.json`，异常日志写入 `~/.mace/float.log`。
 
 ### 2. 在 Antigravity 里用（插件 / MCP App）
 
@@ -177,6 +178,7 @@ node dist/cli.js export --agent antigravity --session <session-id> --format md -
 | `CODEX_HOME` | `~/.codex` |
 | `CLAUDE_CONFIG_DIR` / `CLAUDE_CODE_DIR` | `~/.claude` |
 | `DSH_HOME` | `~/.dsh` |
+| `GEMINI_EXPORT_DIR` | `~/.mace/gemini-exports`、`~/Downloads/Takeout/...` |
 | `MACE_BROWSER_PATH` | 自动探测本机 Chrome / Edge / Chromium |
 
 </details>
@@ -190,6 +192,7 @@ flowchart LR
         CDX["Codex (JSONL + state_*.sqlite)"]
         CC["Claude Code (JSONL)"]
         DSH["DSH (Zstd v4)"]
+        GMN["Gemini Desktop (Takeout / 粘贴)"]
     end
 
     subgraph Core["统一中间层"]
@@ -210,12 +213,13 @@ flowchart LR
         Float["悬浮图标 (WPF / Swift)"]
     end
 
-    AGY & CDX & CC & DSH --> Parsers --> Model --> MD & HTML & PDF & PNG
+    AGY & CDX & CC & DSH & GMN --> Parsers --> Model --> MD & HTML & PDF & PNG
     CLI & MCP & Float --> Model
 ```
 
 ## 已知限制
 
+- **Gemini Desktop 聊天记录在云端**：本机客户端不落盘可读的聊天数据库（工具绝不读取加密 Cookies 或 `auth`）。请导出 Google Takeout（`MyActivity.json` / `MyActivity.html`）放到 `GEMINI_EXPORT_DIR` 或 `~/.mace/gemini-exports`，或者直接复制对话内容在 Web UI「粘贴 / 导入」标签页里一键导出。
 - **部分 Antigravity 旧会话缺开头**：有些 `transcript_full.jsonl` 不是从 `step_index: 0` 开始记录，更早的步骤仅存于 `conversations/*.db` 的二进制 protobuf 中。当前不强行解码，导出时会给出警告。
 - **缺失日志文件的目录**：`probe` 会列出缺失 `transcript_full.jsonl` / `transcript.jsonl` 的 `brain/` 子目录和 `conversations/*.db` 文件数量。
 - **附件默认不嵌入**：不加 `--embed-media` 时仅显示文件名（不含本地绝对路径）。开启后仅内联 `<= 10 MB` 的 `png`、`jpg`、`webp`、`gif`；非图片、缺失或超限文件会在警告里写明原因。

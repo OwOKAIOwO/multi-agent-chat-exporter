@@ -9,7 +9,7 @@ Export local coding agent chats offline to **Markdown, HTML, PDF, or long PNG sc
 [简体中文](./README.md) | English
 
 [![CI](https://github.com/OwOKAIOwO/multi-agent-chat-exporter/actions/workflows/ci.yml/badge.svg)](https://github.com/OwOKAIOwO/multi-agent-chat-exporter/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/version-v0.8.0-627fe0?style=flat-square)](./CHANGELOG.md)
+[![Release](https://img.shields.io/badge/version-v0.9.0-627fe0?style=flat-square)](./CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.15.0-3c873a?style=flat-square)](https://nodejs.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-5c657d?style=flat-square)](#quick-start)
 [![License: MIT](https://img.shields.io/badge/license-MIT-b08344?style=flat-square)](./LICENSE)
@@ -54,6 +54,7 @@ Reasoning and tool cards start collapsed. Tables, code blocks, model pills, and 
 | :--- | :--- | :--- |
 | Antigravity | Tested | Verified on 6 real local sessions for listing, turn filtering, model filtering, and all 4 export formats |
 | Codex | Tested | Verified on Codex `0.180.0-alpha.5.1` for plugin install, read-only tool calls without approval blocks, local Web UI, and all 4 export formats |
+| Gemini Desktop | Supported | Chat history stays in the Google cloud (encrypted Cookies/auth are never read). Supports floating icon docking for `Gemini.exe`/`Gemini.app`, one-click **Import / Paste** in the Web UI, and offline Google Takeout (`MyActivity.json` / `MyActivity.html`) parsing |
 | Claude Code | Basic parser | Written from the public JSONL format with unit tests; not yet checked against a live install |
 | DSH (DeepSeek Harness) | Basic parser | Verified decompression of a local Zstd `v4` seed log; multi-turn live sessions still pending |
 | Cline / OpenCode / Kilo Code / Cursor Agent | Planned | Will be added later as experimental parsers |
@@ -115,7 +116,7 @@ npm run install:float
 Controls:
 - **Left-click**: Opens the export panel in a standalone Chromium window (`--app=` mode, no tabs or address bar).
 - **Drag**: Place it anywhere on screen or near the Codex window. Position is remembered (including in **Follow Codex Window** mode).
-- **Right-click** (icon, tray, or menu bar): Switch between the **7 muted presets / custom color picker**, **Gradient / Solid**, **English / Chinese**, **Orb / Pill**, **Always float / Follow Codex window**, **default agent**, **Launch with Codex** (starts automatically when the Codex plugin's MCP server loads and exits ~15s after Codex closes), or **Quit** (also stops the local UI server it started). Settings persist in `~/.mace/launcher-prefs.json`; unexpected errors log to `~/.mace/float.log`.
+- **Right-click** (icon, tray, or menu bar): Switch between the **7 muted presets / custom color picker**, **Gradient / Solid**, **English / Chinese**, **Orb / Pill**, **Always float / Follow Codex / Follow Gemini / Follow Both**, **default agent** (picking **Gemini Desktop** or Follow Gemini opens the Import / Paste tab directly), **Launch with Codex** (starts automatically when the Codex plugin's MCP server loads and exits ~15s after Codex closes), or **Quit** (also stops the local UI server it started). Settings persist in `~/.mace/launcher-prefs.json`; unexpected errors log to `~/.mace/float.log`.
 
 ### 2. Antigravity plugin (MCP App)
 
@@ -177,6 +178,7 @@ node dist/cli.js export --agent antigravity --session <session-id> --format md -
 | `CODEX_HOME` | `~/.codex` |
 | `CLAUDE_CONFIG_DIR` / `CLAUDE_CODE_DIR` | `~/.claude` |
 | `DSH_HOME` | `~/.dsh` |
+| `GEMINI_EXPORT_DIR` | `~/.mace/gemini-exports`, `~/Downloads/Takeout/...` |
 | `MACE_BROWSER_PATH` | Auto-detected Chrome / Edge / Chromium |
 
 </details>
@@ -190,6 +192,7 @@ flowchart LR
         CDX["Codex (JSONL + state_*.sqlite)"]
         CC["Claude Code (JSONL)"]
         DSH["DSH (Zstd v4)"]
+        GMN["Gemini Desktop (Takeout / Paste)"]
     end
 
     subgraph Core["Shared core"]
@@ -210,12 +213,13 @@ flowchart LR
         Float["Floating icon (WPF / Swift)"]
     end
 
-    AGY & CDX & CC & DSH --> Parsers --> Model --> MD & HTML & PDF & PNG
+    AGY & CDX & CC & DSH & GMN --> Parsers --> Model --> MD & HTML & PDF & PNG
     CLI & MCP & Float --> Model
 ```
 
 ## Known limits
 
+- **Gemini Desktop stores chats in the cloud**: There is no readable local chat database on disk, and the tool never touches encrypted Cookies or `auth` files. Export Google Takeout (`MyActivity.json` / `MyActivity.html`) into `GEMINI_EXPORT_DIR` or `~/.mace/gemini-exports`, or copy and paste a conversation into the Web UI **Import / Paste** tab.
 - **Older Antigravity sessions may lack early steps**: Some `transcript_full.jsonl` files start after `step_index: 0` because earlier steps live only as binary protobuf records in `conversations/*.db`. The exporter keeps readable JSONL and warns instead of decoding protobuf internals.
 - **Session folders without logs**: `probe` lists `brain/` subdirectories missing transcript files along with the count of `conversations/*.db` files.
 - **Attachments**: Without `--embed-media`, exports show only filenames. With `--embed-media`, only local `png`, `jpg`, `webp`, and `gif` files up to 10 MB are inlined; non-images, missing paths, and oversized images appear in `warnings`.

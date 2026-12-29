@@ -14,6 +14,7 @@ const originalEnv = {
   CODEX_HOME: process.env.CODEX_HOME,
   CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
   DSH_HOME: process.env.DSH_HOME,
+  GEMINI_EXPORT_DIR: process.env.GEMINI_EXPORT_DIR,
 };
 const originalBytes = new Map();
 
@@ -34,6 +35,7 @@ before(() => {
   process.env.CODEX_HOME = path.join(tempRoot, 'codex');
   process.env.CLAUDE_CONFIG_DIR = path.join(tempRoot, 'claude');
   process.env.DSH_HOME = path.join(tempRoot, 'dsh');
+  process.env.GEMINI_EXPORT_DIR = path.join(tempRoot, 'gemini');
 
   // 1. Antigravity fixture (includes a malformed JSON line to test tolerance)
   writeFixture(

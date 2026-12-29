@@ -8,19 +8,22 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { detectSystemBrowserPath } from './exporters/pdf.js';
 import { getAllParsers } from './parsers/index.js';
 import {
+  exportPastedChatWorkflow,
   exportSessionWorkflow,
   listSessionsWorkflow,
   listTurnsWorkflow,
+  previewPastedChatWorkflow,
 } from './service.js';
 import type { AgentId } from './types.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_IMPORT_BODY_BYTES = 10 * 1024 * 1024;
 export const THEME_IDS = ['gemini', 'midnight', 'ivory', 'aurora', 'sakura', 'amber', 'terminal', 'custom'] as const;
 export const FILL_STYLE_IDS = ['gradient', 'solid'] as const;
 export const LANG_IDS = ['zh', 'en'] as const;
 export const SHAPE_IDS = ['orb', 'pill'] as const;
-export const MODE_IDS = ['always', 'codex'] as const;
-const PREF_AGENTS = ['codex', 'antigravity', 'claude-code', 'dsh', 'all'] as const;
+export const MODE_IDS = ['always', 'codex', 'gemini', 'both'] as const;
+const PREF_AGENTS = ['codex', 'antigravity', 'gemini', 'claude-code', 'dsh', 'all'] as const;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export type ThemeId = (typeof THEME_IDS)[number];
@@ -84,7 +87,14 @@ export interface LocalUiServer {
   readonly url: string;
   readonly port: number;
   readonly token: string;
-  buildUrl(opts?: { agent?: string; session?: string; theme?: string; fillStyle?: string; lang?: string }): string;
+  buildUrl(opts?: {
+    agent?: string;
+    session?: string;
+    theme?: string;
+    fillStyle?: string;
+    lang?: string;
+    tab?: 'sessions' | 'import';
+  }): string;
   close(): Promise<void>;
 }
 
@@ -317,15 +327,18 @@ function sendJson(res: http.ServerResponse, status: number, payload: unknown): v
   res.end(JSON.stringify(payload));
 }
 
-function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+function readJsonBody(
+  req: http.IncomingMessage,
+  maxBytes = MAX_BODY_BYTES,
+): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
     req.on('data', (chunk: Buffer) => {
       total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
+      if (total > maxBytes) {
         req.destroy();
-        reject(new Error('Request body exceeds 1 MB limit.'));
+        reject(new BadRequestError(`Request body exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit.`));
         return;
       }
       chunks.push(chunk);
@@ -353,7 +366,14 @@ function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown
 function buildLocalUrl(
   port: number,
   token: string,
-  opts?: { agent?: string; session?: string; theme?: string; fillStyle?: string; lang?: string },
+  opts?: {
+    agent?: string;
+    session?: string;
+    theme?: string;
+    fillStyle?: string;
+    lang?: string;
+    tab?: 'sessions' | 'import';
+  },
 ): string {
   const params = new URLSearchParams();
   if (opts?.agent) params.set('agent', opts.agent);
@@ -361,6 +381,7 @@ function buildLocalUrl(
   if (opts?.theme && THEME_SET.has(opts.theme)) params.set('theme', opts.theme);
   if (opts?.fillStyle && FILL_STYLE_SET.has(opts.fillStyle)) params.set('fill', opts.fillStyle);
   if (opts?.lang && LANG_SET.has(opts.lang)) params.set('lang', opts.lang);
+  if (opts?.tab === 'import' || opts?.tab === 'sessions') params.set('tab', opts.tab);
   params.set('token', token);
   return `http://127.0.0.1:${port}/?${params.toString()}`;
 }
@@ -485,6 +506,75 @@ export async function startLocalUiServer(
           redactPreviews: true,
         });
         sendJson(res, 200, turns);
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/preview-pasted') {
+        const args = await readJsonBody(req, MAX_IMPORT_BODY_BYTES);
+        const content = typeof args.content === 'string' ? args.content : '';
+        if (!content.trim()) {
+          sendJson(res, 400, { error: 'Missing required field "content".' });
+          return;
+        }
+        const preview = previewPastedChatWorkflow({
+          content,
+          agent: (str(args, 'agent') as AgentId | undefined) ?? 'gemini',
+          title: str(args, 'title'),
+          formatHint: str(args, 'formatHint'),
+        });
+        sendJson(res, 200, preview);
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/export-pasted') {
+        const args = await readJsonBody(req, MAX_IMPORT_BODY_BYTES);
+        const content = typeof args.content === 'string' ? args.content : '';
+        if (!content.trim()) {
+          sendJson(res, 400, { error: 'Missing required field "content".' });
+          return;
+        }
+        const result = await exportPastedChatWorkflow({
+          content,
+          agent: (str(args, 'agent') as AgentId | undefined) ?? 'gemini',
+          title: str(args, 'title'),
+          formatHint: str(args, 'formatHint'),
+          format: str(args, 'format') ?? 'md',
+          outputPath: str(args, 'outputPath'),
+          pdfEngine: str(args, 'pdfEngine') ?? 'playwright',
+          turn: str(args, 'turn'),
+          model: str(args, 'model'),
+          since: str(args, 'since'),
+          until: str(args, 'until'),
+          role: str(args, 'roles'),
+          redact: bool(args, 'redact') ?? true,
+          redactPatterns: strArray(args, 'redactPatterns'),
+          expandReasoning: bool(args, 'expandReasoning') ?? false,
+          expandTools: bool(args, 'expandTools') ?? false,
+          embedMedia: bool(args, 'embedMedia') ?? false,
+          width: int(args, 'width'),
+        });
+        const receipt: Record<string, unknown> = {
+          agent: result.session.agent,
+          sessionId: result.session.sessionId,
+          format: result.format,
+          messageCount: result.session.messages.length,
+          models: result.session.models ?? [],
+          redacted: result.redactEnabled,
+          redactions: result.redactionReport.totalRedactions,
+          hitsByRule: result.redactionReport.hitsByRule,
+          outputFiles: result.outputFiles,
+          outputFileUris: result.outputFiles.map((fp) => pathToFileURL(fp).href),
+          warnings: result.warnings,
+        };
+        if (result.screenshotResult) {
+          receipt.screenshot = {
+            width: result.screenshotResult.width,
+            totalHeight: result.screenshotResult.totalHeight,
+            sliced: result.screenshotResult.sliced,
+            partCount: result.screenshotResult.files.length,
+          };
+        }
+        sendJson(res, 200, receipt);
         return;
       }
 

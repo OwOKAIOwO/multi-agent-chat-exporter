@@ -3,12 +3,14 @@ import { AntigravityParser } from './antigravity.js';
 import { ClaudeCodeParser } from './claude-code.js';
 import { CodexParser } from './codex.js';
 import { DshParser } from './dsh.js';
+import { GeminiParser } from './gemini.js';
 
 export const ALL_PARSERS: readonly AgentParser[] = [
   new AntigravityParser(),
   new CodexParser(),
   new ClaudeCodeParser(),
   new DshParser(),
+  new GeminiParser(),
 ];
 
 export function getAllParsers(): readonly AgentParser[] {

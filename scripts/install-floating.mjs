@@ -170,8 +170,8 @@ function installMac() {
   <key>CFBundleName</key><string>Chat Exporter</string>
   <key>CFBundleIdentifier</key><string>com.mace.chat-exporter-float</string>
   <key>CFBundleExecutable</key><string>ChatExporterFloat</string>
-  <key>CFBundleVersion</key><string>0.8.0</string>
-  <key>CFBundleShortVersionString</key><string>0.8.0</string>
+  <key>CFBundleVersion</key><string>0.9.0</string>
+  <key>CFBundleShortVersionString</key><string>0.9.0</string>
   <key>LSUIElement</key><true/>
 </dict>
 </plist>
